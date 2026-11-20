@@ -1,0 +1,47 @@
+# Scores the question set on every pull request and compares it with main.
+# Without secrets it runs the no-model path (hashing embedder, extractive answerer), which is
+# deterministic and needs no key. With ANSWERER set as a repository variable (and its key as a
+# secret) it scores that model instead; answers are cached by content hash between runs.
+name: quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - name: Score this change
+        run: uv run cited-answers score --out results/current.json --answerer "${{ vars.ANSWERER || 'extractive' }}"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      - name: Score main
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add ../main "origin/${{ github.base_ref }}"
+          cd ../main && uv sync --locked && uv run cited-answers score --out "$GITHUB_WORKSPACE/results/baseline.json" --answerer "${{ vars.ANSWERER || 'extractive' }}"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      - name: Gate
+        if: github.event_name == 'pull_request'
+        run: uv run cited-answers gate --baseline results/baseline.json --current results/current.json --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: scores
+          path: results/*.json

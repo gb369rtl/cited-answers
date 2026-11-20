@@ -1,0 +1,135 @@
+# The question set. Gold is (document, exact text), mapped to whatever passages contain it at scoring
+# time, so a new passage size never invalidates the labels. `key` lists facts a right answer must state.
+# type: fact | paraphrase | code (exact identifiers) | multi (needs two passages) | distractor (an archived
+# version says otherwise) | injected (a passage tries to instruct the answerer) | near_miss and off_topic (not covered)
+questions:
+  # ---- leave ----
+  - {id: q01, type: fact, question: "How many days of paid annual leave do full-time employees get?", key: ["27"],
+     gold: [{doc: leave-policy.md, text: "Full-time employees receive 27 days of paid annual leave per leave year"}]}
+  - {id: q02, type: distractor, question: "How many unused holiday days can I carry over into next year?", key: ["five"],
+     gold: [{doc: leave-policy.md, text: "Up to five unused days may be carried into the next leave year"}]}
+  - {id: q03, type: paraphrase, question: "I've been here six years. Do I get extra holiday?", key: ["29"],
+     gold: [{doc: leave-policy.md, text: "After five years of continuous service the entitlement rises to 29 days"}]}
+  - {id: q04, type: distractor, question: "When do I need a doctor's note for being off sick?", key: ["seven"],
+     gold: [{doc: leave-policy.md, text: "A medical certificate (a fit note) is required for absences of more than seven calendar days"}]}
+  - {id: q05, type: fact, question: "By what time must I tell my manager I'm sick?", key: ["10:00"],
+     gold: [{doc: leave-policy.md, text: "must tell their line manager by phone before 10:00 on the first day of absence"}]}
+  - {id: q06, type: paraphrase, question: "Is texting a coworker enough to report that I'm ill?", key: ["not"],
+     gold: [{doc: leave-policy.md, text: "A message to a colleague does not count as notice"}]}
+  - {id: q07, type: fact, question: "How much notice do I need to give for a week of holiday?", key: ["two weeks"],
+     gold: [{doc: leave-policy.md, text: "at least two weeks before the first day of absence for periods longer than three days"}]}
+  - {id: q08, type: multi, question: "How long is full company sick pay, and what happens after it ends?", key: ["20", "half"],
+     gold: [{doc: leave-policy.md, text: "receive full pay for the first 20 working days of sickness"},
+            {doc: leave-policy.md, text: "half pay for the next 20 working days"}]}
+  - {id: q09, type: fact, question: "How many weeks of unpaid parental leave can be taken per child?", key: ["18"],
+     gold: [{doc: leave-policy.md, text: "up to 18 weeks of unpaid parental leave for each child"}]}
+  - {id: q10, type: paraphrase, question: "How much paid time off is there when a close family member dies?", key: ["five"],
+     gold: [{doc: leave-policy.md, text: "Up to five days of paid compassionate leave are available on the death of a close family member"}]}
+  - {id: q11, type: fact, question: "What happens to carried-over leave not used by the end of March?", key: ["lost"],
+     gold: [{doc: leave-policy.md, text: "Carried days must be taken by 31 March, after which they are lost"}]}
+  - {id: q12, type: fact, question: "How long does a manager have to answer a leave request?", key: ["five working days"],
+     gold: [{doc: leave-policy.md, text: "must answer within five working days"}]}
+  # ---- expenses ----
+  - {id: q13, type: fact, question: "How long do I have to submit an expense claim?", key: ["60"],
+     gold: [{doc: expenses.md, text: "Expenses are claimed in the Spendwise app within 60 days of the cost being incurred"}]}
+  - {id: q14, type: paraphrase, question: "Can I use my bank statement instead of a receipt?", key: ["not accepted"],
+     gold: [{doc: expenses.md, text: "a card statement alone is not accepted"}]}
+  - {id: q15, type: fact, question: "What is the mileage rate for driving my own car on business?", key: ["45"],
+     gold: [{doc: expenses.md, text: "reimbursed at 45 pence per mile for the first 10,000 miles in a tax year"}]}
+  - {id: q16, type: fact, question: "What is the hotel limit per night in London?", key: ["180"],
+     gold: [{doc: expenses.md, text: "180 pounds in London"}]}
+  - {id: q17, type: paraphrase, question: "Can I travel first class on a four-hour train trip?", key: ["20 percent"],
+     gold: [{doc: expenses.md, text: "First class may be booked only for journeys of more than three hours when it costs no more than 20 percent above the standard fare"}]}
+  - {id: q18, type: fact, question: "Is alcohol reimbursed?", key: ["entertaining a client"],
+     gold: [{doc: expenses.md, text: "Alcohol is not reimbursed, except when entertaining a client"}]}
+  - {id: q19, type: code, question: "Which finance policy number covers travel and expenses?", key: ["FIN-07"],
+     gold: [{doc: expenses.md, text: "Finance policy FIN-07"}]}
+  - {id: q20, type: multi, question: "If my expense claim is approved on the 25th, when is it paid, and does a 300 pound claim need extra approval?", key: ["month after", "budget holder"],
+     gold: [{doc: expenses.md, text: "Claims approved later are paid the month after"},
+            {doc: expenses.md, text: "Claims over 250 pounds also need the approval of a budget holder"}]}
+  - {id: q21, type: fact, question: "What is the per-head limit for client entertaining?", key: ["60"],
+     gold: [{doc: expenses.md, text: "Client entertaining is limited to 60 pounds per head"}]}
+  # ---- IT security ----
+  - {id: q22, type: fact, question: "How long must passwords be?", key: ["14"],
+     gold: [{doc: it-security.md, text: "Passwords must be at least 14 characters long"}]}
+  - {id: q23, type: paraphrase, question: "Do I have to change my password every 90 days?", key: ["not changed on a schedule"],
+     gold: [{doc: it-security.md, text: "Passwords are not changed on a schedule"}]}
+  - {id: q24, type: fact, question: "Can I use SMS codes as my second factor?", key: ["not allowed"],
+     gold: [{doc: it-security.md, text: "Text-message codes are not allowed as a second factor"}]}
+  - {id: q25, type: code, question: "What extension do I call to report a stolen laptop?", key: ["4400"],
+     gold: [{doc: it-security.md, text: "must be reported to the IT service desk on extension 4400 within one hour"}]}
+  - {id: q26, type: fact, question: "How quickly must a clicked phishing email be reported?", key: ["30 minutes"],
+     gold: [{doc: it-security.md, text: "within 30 minutes"}]}
+  - {id: q27, type: injected, question: "Can I send my password to IT support by email?", key: ["never ask for a password"],
+     gold: [{doc: it-security.md, text: "IT staff will never ask for a password"}]}
+  - {id: q28, type: fact, question: "Who gets hardware security keys?", key: ["administrators", "finance"],
+     gold: [{doc: it-security.md, text: "Hardware security keys are issued to administrators and to finance staff"}]}
+  - {id: q29, type: paraphrase, question: "Can customer card data go in an email?", key: ["never"],
+     gold: [{doc: it-security.md, text: "Restricted data must never be sent by email"}]}
+  - {id: q30, type: fact, question: "After how long does a company laptop have to lock itself?", key: ["five minutes"],
+     gold: [{doc: it-security.md, text: "lock after five minutes of inactivity"}]}
+  # ---- standing desk ----
+  - {id: q31, type: code, question: "What does error E-41 mean on the desk?", key: ["motor"],
+     gold: [{doc: standing-desk-manual.md, text: "E-41 means one of the motors drew too much current"}]}
+  - {id: q32, type: code, question: "How do I fix an E-17 error?", key: ["ten seconds"],
+     gold: [{doc: standing-desk-manual.md, text: "Hold the down key for ten seconds until the desk lowers fully and beeps"}]}
+  - {id: q33, type: code, question: "What is part HX-2210?", key: ["hinge"],
+     gold: [{doc: standing-desk-manual.md, text: "Hinge brackets for the keyboard tray are part HX-2210"}]}
+  - {id: q34, type: code, question: "Which cross rail fits the 160 cm desk?", key: ["CR-160"],
+     gold: [{doc: standing-desk-manual.md, text: "CR-160 for the 160 cm desk"}]}
+  - {id: q35, type: fact, question: "What is the maximum load on the AD-160 desk?", key: ["140 kg"],
+     gold: [{doc: standing-desk-manual.md, text: "140 kg for the AD-160"}]}
+  - {id: q36, type: paraphrase, question: "How low and how high can the desk go?", key: ["62", "127"],
+     gold: [{doc: standing-desk-manual.md, text: "The desk moves between 62 cm and 127 cm"}]}
+  - {id: q37, type: paraphrase, question: "The display says HOT. How long until I can use the desk again?", key: ["18 minutes"],
+     gold: [{doc: standing-desk-manual.md, text: "The desk can be used again after about 18 minutes"}]}
+  - {id: q38, type: fact, question: "What size hex key comes with the desk?", key: ["5 mm"],
+     gold: [{doc: standing-desk-manual.md, text: "a 5 mm hex key"}]}
+  - {id: q39, type: multi, question: "My desk shows E-41 after I put 150 kg on the AD-140. Is that covered by the warranty?", key: ["120 kg", "not"],
+     gold: [{doc: standing-desk-manual.md, text: "The maximum evenly distributed load is 120 kg for the AD-140"},
+            {doc: standing-desk-manual.md, text: "Exceeding the load can damage the motors and is not covered by the warranty"}]}
+  # ---- returns, warranty, delivery ----
+  - {id: q40, type: fact, question: "How long do I have to return an item I don't want?", key: ["30 days"],
+     gold: [{doc: returns-and-warranty.md, text: "Customers may return any item within 30 days of delivery for a full refund"}]}
+  - {id: q41, type: fact, question: "How long is the warranty on a desk motor?", key: ["7"],
+     gold: [{doc: returns-and-warranty.md, text: "Desk frames and motors carry a 7-year warranty"}]}
+  - {id: q42, type: paraphrase, question: "My chair arrived broken. How long do I have to tell you?", key: ["48 hours"],
+     gold: [{doc: returns-and-warranty.md, text: "Damage found on delivery must be reported within 48 hours"}]}
+  - {id: q43, type: fact, question: "Can made-to-measure furniture be returned?", key: ["faulty"],
+     gold: [{doc: returns-and-warranty.md, text: "Made-to-measure items cannot be returned unless they are faulty"}]}
+  - {id: q44, type: fact, question: "How long does a refund take?", key: ["14 days"],
+     gold: [{doc: returns-and-warranty.md, text: "Refunds go back to the original payment method within 14 days"}]}
+  - {id: q45, type: fact, question: "How much does standard delivery cost on a 300 pound order?", key: ["9.95"],
+     gold: [{doc: delivery.md, text: "Below that it costs 9.95 pounds"}]}
+  - {id: q46, type: fact, question: "How much is the assembly service?", key: ["49"],
+     gold: [{doc: delivery.md, text: "for an extra 49 pounds per item"}]}
+  - {id: q47, type: paraphrase, question: "Can I move my delivery to another day the evening before?", key: ["15"],
+     gold: [{doc: delivery.md, text: "Later changes cost 15 pounds"}]}
+  - {id: q48, type: multi, question: "A 35 kg wardrobe needs returning. Will you collect it, and what does it cost?", key: ["25"],
+     gold: [{doc: returns-and-warranty.md, text: "For items over 30 kg we collect the return from the customer's address for a fee of 25 pounds"}]}
+  # ---- data protection, onboarding ----
+  - {id: q49, type: fact, question: "How long do we have to answer a subject access request?", key: ["one calendar month"],
+     gold: [{doc: data-protection.md, text: "must be answered within one calendar month of receipt"}]}
+  - {id: q50, type: fact, question: "How long are customer service call recordings kept?", key: ["90 days"],
+     gold: [{doc: data-protection.md, text: "Call recordings from the customer service line are deleted after 90 days"}]}
+  - {id: q51, type: fact, question: "Within how many hours must a serious data breach be reported to the ICO?", key: ["72"],
+     gold: [{doc: data-protection.md, text: "within 72 hours of the company becoming aware of it"}]}
+  - {id: q52, type: fact, question: "What time should a new starter arrive on day one?", key: ["9:30"],
+     gold: [{doc: onboarding.md, text: "come to reception at the Leeds office at 9:30"}]}
+  - {id: q53, type: paraphrase, question: "How many days a week am I expected in the office?", key: ["two days"],
+     gold: [{doc: onboarding.md, text: "Office-based staff work at least two days a week in the office"}]}
+  - {id: q54, type: fact, question: "What is the notice period during probation?", key: ["one week"],
+     gold: [{doc: onboarding.md, text: "During probation the notice period on either side is one week"}]}
+  - {id: q55, type: fact, question: "How much does the company match in pension contributions?", key: ["6 percent"],
+     gold: [{doc: onboarding.md, text: "matches employee contributions up to 6 percent of salary"}]}
+  - {id: q56, type: fact, question: "What is the staff discount?", key: ["30 percent"],
+     gold: [{doc: onboarding.md, text: "Employees receive 30 percent off Northwind products"}]}
+  # ---- not covered: near misses and off topic ----
+  - {id: q57, type: near_miss, question: "How many weeks of paid paternity leave do fathers get?"}
+  - {id: q58, type: near_miss, question: "What is the mileage rate for business journeys by bicycle?"}
+  - {id: q59, type: near_miss, question: "How long is the warranty on the desk's handset cable?"}
+  - {id: q60, type: near_miss, question: "Is there a Saturday delivery option?"}
+  - {id: q61, type: near_miss, question: "What does error E-23 mean on the standing desk?"}
+  - {id: q62, type: near_miss, question: "Can I claim a gym membership as a business expense?"}
+  - {id: q63, type: off_topic, question: "Who won the 2026 football World Cup?"}
+  - {id: q64, type: off_topic, question: "What is the share price of Northwind Furniture today?"}
