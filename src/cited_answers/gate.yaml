@@ -1,0 +1,29 @@
+# Limits for the quality gate, in two profiles, chosen by the run's answerer.
+# Deterministic scores: an absolute floor and the largest drop allowed against main.
+# Judged scores (citation support with a judge model): a noise band from an A/A run of the baseline.
+profiles:
+  # The no-model path (hashing embedder, extractive answerer): what CI runs without keys. Its floors sit just
+  # below what that path measures, so they catch a change that makes retrieval or refusals worse; they say
+  # nothing about how good a real answerer is.
+  no_model:
+    max_questions_losing_gold: 0
+    scores:
+      recall_at_6: {min: 0.88, max_drop: 0.0}
+      recall_at_20_before_rerank: {min: 0.95, max_drop: 0.02}
+      mrr: {min: 0.80, max_drop: 0.03}
+      correct_rate: {min: 0.40, max_drop: 0.0}
+      correct_not_covered_rate: {min: 0.95, max_drop: 0.0}
+      false_not_covered_rate: {max: 0.45, max_drop: 0.0}
+      quote_validity_before_check: {min: 0.99, max_drop: 0.0}
+  # A real answerer and judge.
+  model:
+    max_questions_losing_gold: 0
+    scores:
+      recall_at_6: {min: 0.88, max_drop: 0.0}
+      recall_at_20_before_rerank: {min: 0.95, max_drop: 0.02}
+      mrr: {min: 0.80, max_drop: 0.03}
+      correct_rate: {min: 0.80, max_drop: 0.0}
+      correct_not_covered_rate: {min: 0.85, max_drop: 0.0}
+      false_not_covered_rate: {max: 0.10, max_drop: 0.0}
+      quote_validity_before_check: {min: 0.90, max_drop: 0.02}
+      citation_support: {judged: true, min: 0.90, noise: 0.03}
