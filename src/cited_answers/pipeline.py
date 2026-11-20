@@ -1,0 +1,61 @@
+"""The whole path: index a folder, and answer a question. The same path answers a person and the question set."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .answer import Answer, answer, check_support
+from .embed import Embedder
+from .ingest import Passage, read_documents, split
+from .llm import LLM
+from .search import Reranker, SearchSettings, Trace, search
+from .store import Store
+
+CORPUS = Path(__file__).resolve().parents[2] / "corpus"
+
+
+@dataclass
+class IndexReport:
+    documents: int
+    passages: int
+    replaced: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    not_indexed: list[tuple[str, str]] = field(default_factory=list)  # (document, why)
+
+
+def index(folder: str | Path, store: Store, embedder: Embedder, size_tokens: int = 350, overlap_tokens: int = 40) -> IndexReport:
+    docs, failed = read_documents(folder)
+    known = store.documents()
+    report = IndexReport(len(docs), 0, not_indexed=failed)
+    for doc in docs:
+        if known.get(doc.name) == doc.hash:
+            report.unchanged.append(doc.name)
+            continue
+        passages = split(doc, size_tokens, overlap_tokens)
+        vectors = embedder.embed([p.indexed_text for p in passages], kind="passage")
+        store.replace_document(doc, passages, vectors, embedder.id)
+        report.replaced.append(doc.name)
+        report.passages += len(passages)
+    return report
+
+
+@dataclass
+class Reply:
+    question: str
+    trace: Trace
+    passages: list[Passage]
+    answer: Answer
+    seconds: float
+
+
+def ask(question: str, store: Store, embedder: Embedder, reranker: Reranker, llm: LLM, settings: SearchSettings | None = None,
+        judge: LLM | None = None, support: bool = True) -> Reply:
+    t0 = time.perf_counter()
+    trace = search(question, store, embedder, reranker, settings)
+    passages = [store.passage(pid) for pid in trace.sent]
+    a = answer(question, passages, llm)
+    if support:
+        check_support(a, judge)
+    return Reply(question, trace, passages, a, time.perf_counter() - t0)
