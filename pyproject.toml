@@ -1,0 +1,36 @@
+[project]
+name = "cited-answers"
+version = "0.1.0"
+description = "Answers from a set of documents in which every sentence quotes the passage it rests on, checked in code, with search quality measured on every change"
+readme = "README.md"
+authors = [
+    { name = "Geetam", email = "gb369rtl@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic>=2.11.0",
+    "fastapi>=0.165.0",
+    "google-genai>=3.6.1",
+    "numpy>=2.5.5",
+    "openai>=3.57.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.3",
+    "rapidfuzz>=3.14.6",
+    "uvicorn>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[project.scripts]
+cited-answers = "cited_answers.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.2.0",
+]
