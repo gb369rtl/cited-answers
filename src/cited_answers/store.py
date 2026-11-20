@@ -1,0 +1,188 @@
+"""Where passages live: searched by meaning (vectors) and by words.
+
+MemoryStore needs nothing: exact cosine search and BM25 in Python. PgStore is the design's
+one-database answer: PostgreSQL with pgvector (HNSW) and a full-text index, in one table.
+Both record which embedding model built the index and refuse a query from another, since
+vectors from different models do not share a space.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from typing import Protocol
+
+import numpy as np
+
+from .ingest import Document, Passage
+
+STOP = set("a an and are as at be by can do does for from has have how i if in is it its me my of on or should so than that the "
+           "their them there they this to was we what when where which who why will with would you your am get got any also into "
+           "about after before more most much many our out over under up very via was were".split())
+TOKEN = re.compile(r"[a-z0-9]+(?:[-.:/][a-z0-9]+)*")
+
+
+def tokens(text: str, drop_stop: bool = True) -> list[str]:
+    """Words, keeping codes whole (E-41, HX-2210, FIN-07, 9:30), plus their parts, so 'hx-2210' also matches '2210'."""
+    out = []
+    for t in TOKEN.findall(text.lower()):
+        if drop_stop and t in STOP:
+            continue
+        out.append(t)
+        if re.search(r"[-.:/]", t):
+            out += [p for p in re.split(r"[-.:/]", t) if p and p not in STOP]
+    return out
+
+
+class IndexMismatch(RuntimeError):
+    pass
+
+
+class Store(Protocol):
+    embedder_id: str | None
+
+    def replace_document(self, doc: Document, passages: list[Passage], vectors: np.ndarray, embedder_id: str) -> None: ...
+    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]: ...
+    def search_words(self, query: str, k: int) -> list[tuple[str, float]]: ...
+    def passage(self, pid: str) -> Passage: ...
+    def documents(self) -> dict[str, str]: ...
+
+
+class MemoryStore:
+    def __init__(self):
+        self.passages: dict[str, Passage] = {}
+        self.vectors: dict[str, np.ndarray] = {}
+        self.doc_hash: dict[str, str] = {}
+        self.embedder_id: str | None = None
+        self._index()
+
+    def _index(self) -> None:
+        self.ids = list(self.passages)
+        self.matrix = np.stack([self.vectors[i] for i in self.ids]) if self.ids else np.zeros((0, 1), dtype=np.float32)
+        self.tf = {}
+        for pid in self.ids:
+            p = self.passages[pid]
+            # The title and section path count twice, like the design's weight-A setweight on section_path.
+            self.tf[pid] = Counter(tokens(p.title + " " + p.section) * 2 + tokens(p.text))
+        self.df = Counter(t for c in self.tf.values() for t in c)
+        self.avg_len = (sum(sum(c.values()) for c in self.tf.values()) / len(self.tf)) if self.tf else 1.0
+
+    def replace_document(self, doc: Document, passages: list[Passage], vectors: np.ndarray, embedder_id: str) -> None:
+        if self.embedder_id not in (None, embedder_id):
+            raise IndexMismatch(f"this index was built with {self.embedder_id}, not {embedder_id}; rebuild it")
+        self.embedder_id = embedder_id
+        for pid in [k for k, p in self.passages.items() if p.document == doc.name]:
+            del self.passages[pid]
+            del self.vectors[pid]
+        for p, v in zip(passages, vectors):
+            self.passages[p.id] = p
+            self.vectors[p.id] = v
+        self.doc_hash[doc.name] = doc.hash
+        self._index()
+
+    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]:
+        if embedder_id != self.embedder_id:
+            raise IndexMismatch(f"the index was built with {self.embedder_id}; the query was embedded with {embedder_id}")
+        if not self.ids:
+            return []
+        scores = self.matrix @ vector
+        order = np.argsort(-scores)[:k]
+        return [(self.ids[i], float(scores[i])) for i in order]
+
+    def search_words(self, query: str, k: int, k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
+        """BM25, matching any of the query's words (an AND match returns nothing for most natural questions)."""
+        q = set(tokens(query))
+        n = len(self.ids)
+        scored = []
+        for pid, tf in self.tf.items():
+            length = sum(tf.values())
+            s = 0.0
+            for t in q:
+                f = tf.get(t, 0)
+                if f:
+                    idf = math.log(1 + (n - self.df[t] + 0.5) / (self.df[t] + 0.5))
+                    s += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * length / self.avg_len))
+            if s > 0:
+                scored.append((pid, s))
+        scored.sort(key=lambda x: -x[1])
+        return scored[:k]
+
+    def passage(self, pid: str) -> Passage:
+        return self.passages[pid]
+
+    def documents(self) -> dict[str, str]:
+        return dict(self.doc_hash)
+
+
+PG_SCHEMA = """
+create extension if not exists vector;
+create table if not exists index_meta (key text primary key, value text not null);
+create table if not exists documents (name text primary key, title text not null, hash text not null);
+create table if not exists chunks (
+  id           text primary key,
+  document     text not null references documents(name) on delete cascade,
+  title        text not null,
+  section_path text not null,
+  body         text not null,
+  start_char   integer not null,
+  end_char     integer not null,
+  lang         regconfig not null default 'english',
+  embedding    vector({dims}) not null,
+  tsv          tsvector generated always as (
+                 setweight(to_tsvector(lang, title || ' ' || section_path), 'A') || to_tsvector(lang, body)
+               ) stored
+);
+create index if not exists chunks_embedding on chunks using hnsw (embedding vector_cosine_ops);
+create index if not exists chunks_tsv on chunks using gin (tsv);
+"""
+
+
+class PgStore:
+    """PostgreSQL with pgvector (the `postgres` extra and a database with the vector extension)."""
+
+    def __init__(self, dsn: str, dims: int = 1024):
+        import psycopg
+        from pgvector.psycopg import register_vector
+
+        self.conn = psycopg.connect(dsn, autocommit=True)
+        self.conn.execute("create extension if not exists vector")
+        register_vector(self.conn)
+        self.conn.execute(PG_SCHEMA.format(dims=dims))
+        row = self.conn.execute("select value from index_meta where key = 'embedder'").fetchone()
+        self.embedder_id = row[0] if row else None
+
+    def replace_document(self, doc: Document, passages: list[Passage], vectors: np.ndarray, embedder_id: str) -> None:
+        if self.embedder_id not in (None, embedder_id):
+            raise IndexMismatch(f"this index was built with {self.embedder_id}, not {embedder_id}; rebuild it")
+        with self.conn.transaction():
+            self.conn.execute("insert into index_meta values ('embedder', %s) on conflict (key) do update set value = excluded.value", (embedder_id,))
+            self.conn.execute("delete from documents where name = %s", (doc.name,))
+            self.conn.execute("insert into documents values (%s, %s, %s)", (doc.name, doc.title, doc.hash))
+            with self.conn.cursor() as cur:
+                cur.executemany("insert into chunks (id, document, title, section_path, body, start_char, end_char, embedding) "
+                                "values (%s, %s, %s, %s, %s, %s, %s, %s)",
+                                [(p.id, p.document, p.title, p.section, p.text, p.start, p.end, v) for p, v in zip(passages, vectors)])
+        self.embedder_id = embedder_id
+
+    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]:
+        if embedder_id != self.embedder_id:
+            raise IndexMismatch(f"the index was built with {self.embedder_id}; the query was embedded with {embedder_id}")
+        rows = self.conn.execute("select id, 1 - (embedding <=> %s) from chunks order by embedding <=> %s limit %s", (vector, vector, k)).fetchall()
+        return [(r[0], float(r[1])) for r in rows]
+
+    def search_words(self, query: str, k: int) -> list[tuple[str, float]]:
+        # Any of the question's words (OR), not all of them, ranked by cover density.
+        rows = self.conn.execute(
+            "with q as (select to_tsquery('english', coalesce(nullif(array_to_string(tsvector_to_array(to_tsvector('english', %s)), ' | '), ''), 'xyzzy')) as q) "
+            "select id, ts_rank_cd(tsv, q.q) from chunks, q where tsv @@ q.q order by 2 desc limit %s", (query, k)).fetchall()
+        return [(r[0], float(r[1])) for r in rows]
+
+    def passage(self, pid: str) -> Passage:
+        r = self.conn.execute("select id, document, title, section_path, body, start_char, end_char from chunks where id = %s", (pid,)).fetchone()
+        if r is None:
+            raise KeyError(pid)
+        return Passage(*r)
+
+    def documents(self) -> dict[str, str]:
+        return dict(self.conn.execute("select name, hash from documents").fetchall())
