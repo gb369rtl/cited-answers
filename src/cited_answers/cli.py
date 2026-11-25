@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import sys
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -92,7 +93,9 @@ class CachedLLM:
 def run_set(s: Settings, use_cache: bool = True) -> dict[str, Any]:
     from .score import aggregate, gold_spans, load_questions, score_one
 
+    t0 = time.perf_counter()
     store, embedder, reranker, llm, judge, report = build(s)
+    build_seconds = time.perf_counter() - t0
     cache = json.loads(CACHE.read_text(encoding="utf-8")) if use_cache and CACHE.exists() else {}
     if s.answerer != "extractive":
         llm = CachedLLM(llm, cache)
@@ -108,6 +111,7 @@ def run_set(s: Settings, use_cache: bool = True) -> dict[str, Any]:
         CACHE.write_text(json.dumps(cache), encoding="utf-8")
     summary = aggregate(rows)
     summary["support_judge"] = s.judge or "heuristic (no judge model)"
+    summary["load_and_index_seconds"] = round(build_seconds, 2)
     return {"settings": asdict(s), "label": s.label, "index": {"documents": report.documents, "passages": report.passages,
                                                                "not_indexed": report.not_indexed}, "summary": summary, "rows": rows}
 
@@ -122,6 +126,30 @@ EXPERIMENTS = [
     ("top 3 sent", {"send": 3}),
     ("top 20 sent", {"send": 20}),
 ]
+
+
+# Real local models (the `local` extra): the research's recommended embedder and re-ranker, and a light pair.
+LOCAL_EXPERIMENTS = [
+    ("stand-in baseline", {}),
+    ("bge-small, hybrid, MiniLM re-rank", {"embedder": "local:BAAI/bge-small-en-v1.5", "rerank": "local:Xenova/ms-marco-MiniLM-L-6-v2"}),
+    ("bge-small, meaning only, no re-rank", {"embedder": "local:BAAI/bge-small-en-v1.5", "mode": "meaning", "rerank": "none"}),
+    ("bge-small, hybrid, no re-rank", {"embedder": "local:BAAI/bge-small-en-v1.5", "rerank": "none"}),
+    ("Qwen3-0.6B, hybrid, bge-reranker-v2-m3", {"embedder": "local:Qwen/Qwen3-Embedding-0.6B-Q", "rerank": "local:BAAI/bge-reranker-v2-m3-int8"}),
+    ("Qwen3-0.6B, meaning only, no re-rank", {"embedder": "local:Qwen/Qwen3-Embedding-0.6B-Q", "mode": "meaning", "rerank": "none"}),
+    ("Qwen3-0.6B, hybrid, no re-rank", {"embedder": "local:Qwen/Qwen3-Embedding-0.6B-Q", "rerank": "none"}),
+]
+
+
+def by_type(rows: list[dict]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for r in rows:
+        t = out.setdefault(r["type"], {"n": 0, "recall6": [], "correct": 0})
+        t["n"] += 1
+        if "recall6" in r:
+            t["recall6"].append(r["recall6"])
+        t["correct"] += bool(r.get("correct"))
+    return {k: {"n": v["n"], "recall_at_6": round(sum(v["recall6"]) / len(v["recall6"]), 3) if v["recall6"] else None, "correct": v["correct"]}
+            for k, v in out.items()}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -146,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--summary", type=Path, help="also append the report here (GITHUB_STEP_SUMMARY)")
     e = sub.add_parser("experiments")
     e.add_argument("--out", type=Path, default=Path("results/experiments.json"))
+    e.add_argument("--grid", choices=("standin", "local"), default="standin", help="local: real embedding and re-ranking models (the local extra)")
     settings_args(e)
     sv = sub.add_parser("serve")
     sv.add_argument("--port", type=int, default=8060)
@@ -181,9 +210,9 @@ def main(argv: list[str] | None = None) -> int:
         from .measure_info import describe
 
         out = {"machine": describe(), "experiments": []}
-        for name, change in EXPERIMENTS:
+        for name, change in (LOCAL_EXPERIMENTS if args.grid == "local" else EXPERIMENTS):
             r = run_set(Settings(**{**asdict(s), **change}))
-            out["experiments"].append({"name": name, "settings": r["settings"], "summary": r["summary"]})
+            out["experiments"].append({"name": name, "settings": r["settings"], "summary": r["summary"], "by_type": by_type(r["rows"])})
             print(f"{name:26} recall@6 {r['summary']['recall_at_6']}  correct {r['summary']['correct_rate']}  "
                   f"not covered right {r['summary']['correct_not_covered_rate']}  wrongly {r['summary']['false_not_covered_rate']}")
         args.out.parent.mkdir(parents=True, exist_ok=True)
