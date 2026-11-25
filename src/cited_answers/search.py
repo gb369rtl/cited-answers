@@ -57,7 +57,7 @@ class OverlapRerank:
 class CrossEncoderRerank:
     """A local cross-encoder over onnxruntime (the `local` extra), for example BAAI/bge-reranker-base."""
 
-    def __init__(self, model: str = "BAAI/bge-reranker-base", cache_dir: str = "models"):
+    def __init__(self, model: str = "Xenova/ms-marco-MiniLM-L-6-v2", cache_dir: str = "models"):
         from fastembed.rerank.cross_encoder import TextCrossEncoder
 
         self.model = TextCrossEncoder(model_name=model, cache_dir=cache_dir)

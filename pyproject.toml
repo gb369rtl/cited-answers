@@ -26,6 +26,15 @@ build-backend = "uv_build"
 [project.scripts]
 cited-answers = "cited_answers.cli:main"
 
+[project.optional-dependencies]
+local = [
+    "fastembed>=0.9.1",
+]
+postgres = [
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
