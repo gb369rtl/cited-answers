@@ -178,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     settings_args(a)
     sc = sub.add_parser("score")
     sc.add_argument("--out", type=Path, default=Path("results/run.json"))
+    sc.add_argument("--no-cache", action="store_true",
+                    help="ask the models afresh instead of reusing cached answers (for an A/A run that measures noise)")
     settings_args(sc)
     g = sub.add_parser("gate")
     g.add_argument("--baseline", type=Path, required=True)
@@ -209,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
             p_ = store.passage(sent.passage_id)
             print(f"{sent.text}\n    “{sent.quote}” — {p_.section} [{sent.located.how} match{'' if sent.supported is not False else ', not supported'}]")
     elif args.command == "score":
-        result = run_set(s)
+        result = run_set(s, use_cache=not args.no_cache)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=1), encoding="utf-8")
         print(json.dumps(result["summary"], indent=1))
