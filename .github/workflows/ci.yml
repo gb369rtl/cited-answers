@@ -1,0 +1,37 @@
+# Tests on every push and pull request, and a check that the image builds and serves.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: cited-answers:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The container starts and answers
+        run: |
+          docker run -d --name app -p 127.0.0.1:8060:8060 cited-answers:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8060/healthz && break; sleep 1; done
+          curl -sf -G http://127.0.0.1:8060/api/ask --data-urlencode "q=How long must passwords be?" | grep -q '"outcome":"answered"'
