@@ -48,3 +48,10 @@ table.agate { border-collapse: collapse; font: 13px/18px var(--agate); font-vari
 .scores td.below small { display: block; font-size: 11px; }
 .better { color: var(--better); } .worse { color: var(--worse); }
 td.below .better, td.below .worse { color: var(--ground); }
+.mast .engines { margin: 0 0 0 auto; font: 12px var(--agate); color: var(--ink-2); letter-spacing: 0; }
+.intro .dek { font-size: 17px; line-height: 26px; }
+ul.examples, ul.docs { padding-left: 18px; margin: 4px 0 16px; }
+ul.examples a, ul.docs a { text-decoration-color: var(--rule-light); }
+.doc h2 { font: 700 22px/28px var(--franklin); margin: 24px 0 8px; } .doc h3 { font: 600 18px/26px var(--franklin); margin: 18px 0 6px; }
+.doc h4 { font: 600 16px/24px var(--franklin); margin: 14px 0 4px; }
+.doc mark { background: var(--spot-tint); color: inherit; outline: 2px solid var(--spot); outline-offset: 1px; }

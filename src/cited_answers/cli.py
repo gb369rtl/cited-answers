@@ -4,7 +4,7 @@
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
     cited-answers experiments [--out results/experiments.json]
-    cited-answers serve [--port 8060]
+    cited-answers serve [--port 8060] [--host 0.0.0.0] [--corpus FOLDER]
 
 Settings: --embedder hashing|openai:MODEL|gemini:MODEL|openrouter:MODEL|local:MODEL,
 --rerank none|overlap|local:MODEL, --answerer extractive|PROVIDER:MODEL (default extractive,
@@ -178,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     settings_args(e)
     sv = sub.add_parser("serve")
     sv.add_argument("--port", type=int, default=8060)
+    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to listen on every interface (as in the container)")
+    sv.add_argument("--corpus", type=Path, default=CORPUS, help="the folder of Markdown documents to answer from")
     settings_args(sv)
     args = p.parse_args(argv)
     s = Settings(**{f: getattr(args, f) for f in asdict(Settings()) if hasattr(args, f)})
@@ -222,8 +224,8 @@ def main(argv: list[str] | None = None) -> int:
 
         from .web import app
 
-        print(f"pages on http://127.0.0.1:{args.port}/")
-        uvicorn.run(app(s, Path("results")), host="127.0.0.1", port=args.port, log_level="warning")
+        print(f"pages on http://{args.host}:{args.port}/", flush=True)
+        uvicorn.run(app(s, Path("results"), args.corpus), host=args.host, port=args.port, log_level="warning")
     return 0
 
 
