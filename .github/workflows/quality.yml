@@ -1,16 +1,37 @@
-# Scores the question set on every pull request and compares it with main.
+# Scores the question set and gates it against main.
+# - On a pull request: this change against its base branch, scored in the same job.
+# - On a push to main: scores main and keeps the result as an artifact, the baseline for the nightly run.
+# - Nightly (and by hand): scores main again with fresh answers and gates it against the last push to
+#   main. The code is the same, so a drop means something changed on the provider's side: a hosted
+#   answerer, judge or embedder that changed under the same name, with no commit to catch it.
 # Without secrets it runs the no-model path (hashing embedder, extractive answerer), which is
-# deterministic and needs no key. With ANSWERER set as a repository variable (and its key as a
-# secret) it scores that model instead; answers are cached by content hash between runs.
+# deterministic and needs no key; the nightly run then re-checks the same numbers. With ANSWERER (and
+# optionally JUDGE and EMBEDDER) set as repository variables and their keys as secrets, it scores
+# those models instead.
 name: quality
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read # to download the scores of the last push to main
+
+env:
+  ANSWERER: ${{ vars.ANSWERER || 'extractive' }}
+  JUDGE: ${{ vars.JUDGE || '' }}
+  EMBEDDER: ${{ vars.EMBEDDER || 'hashing' }}
+  # The nightly run must ask the models afresh, or it would only replay cached answers.
+  NO_CACHE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--no-cache' || '' }}
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
 
 jobs:
   score:
@@ -22,26 +43,34 @@ jobs:
       - uses: astral-sh/setup-uv@v10
       - run: uv sync --locked
       - name: Score this change
-        run: uv run cited-answers score --out results/current.json --answerer "${{ vars.ANSWERER || 'extractive' }}"
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: uv run cited-answers score --out results/current.json --answerer "$ANSWERER" --judge "$JUDGE" --embedder "$EMBEDDER" $NO_CACHE
       - name: Score main
         if: github.event_name == 'pull_request'
         run: |
           git worktree add ../main "origin/${{ github.base_ref }}"
-          cd ../main && uv sync --locked && uv run cited-answers score --out "$GITHUB_WORKSPACE/results/baseline.json" --answerer "${{ vars.ANSWERER || 'extractive' }}"
+          cd ../main && uv sync --locked
+          uv run cited-answers score --out "$GITHUB_WORKSPACE/results/baseline.json" --answerer "$ANSWERER" --judge "$JUDGE" --embedder "$EMBEDDER"
+      - name: Fetch the scores of the last push to main
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow quality.yml --branch main --event push \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run_id" ]; then
+            echo "No scored push to main yet, so there is nothing to compare with." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name scores --dir last-main
+          cp last-main/current.json results/baseline.json
+          echo "Compared with the scores of run $run_id, the last push to main." >> "$GITHUB_STEP_SUMMARY"
       - name: Gate
-        if: github.event_name == 'pull_request'
-        run: uv run cited-answers gate --baseline results/baseline.json --current results/current.json --summary "$GITHUB_STEP_SUMMARY"
+        if: github.event_name != 'push'
+        run: |
+          if [ ! -f results/baseline.json ]; then echo "No baseline to gate against." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          uv run cited-answers gate --baseline results/baseline.json --current results/current.json --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: scores
           path: results/*.json

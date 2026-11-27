@@ -176,7 +176,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 - Scores that vary between identical runs are gated against a noise band, measured by running the baseline twice (`score --no-cache`). With a real answerer that includes the answers themselves, not only the judge's verdicts: two identical runs with Claude Opus 5.5 differed by 2 of 56 questions (RESULTS.md). Claude 5.x models take no temperature setting.
 - There are two profiles of floors: `no_model` for the path CI runs without keys, and `model` for a real answerer.
 
-[`.github/workflows/quality.yml`](.github/workflows/quality.yml) scores every pull request and its base, gates them, and writes the table to the job summary.
+[`.github/workflows/quality.yml`](.github/workflows/quality.yml) scores every pull request and its base, gates them, and writes the table to the job summary. It also runs nightly: it scores main with fresh answers and gates that against the scores kept from the last push to main. The code is the same, so a drop means a hosted answerer, judge or embedder changed under the same name, which no commit would catch. A failed scheduled run notifies whoever last edited its schedule; GitHub pauses schedules in a public repository after 60 days without activity. Set `ANSWERER`, `JUDGE` and `EMBEDDER` as repository variables (and the keys as secrets) for these runs to score real models; without them they score the no-model path.
 
 ## Tests
 

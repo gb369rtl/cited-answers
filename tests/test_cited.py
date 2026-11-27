@@ -239,3 +239,24 @@ def test_scores_count_what_the_reader_sees_in_both_modes():
     assert drop["quote_validity_before_check"] == flag["quote_validity_before_check"] == 1.0
     assert drop["sentences_removed_unsupported"] == 1 and drop["unsupported_shown"] == 0
     assert flag["sentences_removed_unsupported"] == 0 and flag["unsupported_shown"] == 1
+
+
+def test_the_quality_workflow_also_runs_nightly_against_the_last_main_scores():
+    """A hosted model can change on the provider's side with no commit; a scheduled run catches it."""
+    import yaml
+
+    from cited_answers.pipeline import CORPUS
+
+    wf = yaml.safe_load((CORPUS.parent / ".github/workflows/quality.yml").read_text(encoding="utf-8"))
+    on = wf[True] if True in wf else wf["on"]  # YAML 1.1 reads the key `on` as true
+    cron = on["schedule"][0]["cron"].split()
+    assert len(cron) == 5 and cron[2:] == ["*", "*", "*"], "nightly"
+    steps = wf["jobs"]["score"]["steps"]
+    fetch = next(s for s in steps if "gh run download" in s.get("run", ""))
+    assert "--branch main" in fetch["run"] and "--event push" in fetch["run"] and "--status success" in fetch["run"]
+    assert "schedule" in fetch["if"]
+    gate = next(s for s in steps if "cited-answers gate" in s.get("run", ""))
+    assert "push" in gate["if"] and "!=" in gate["if"]  # every event but a push to main is gated
+    score = next(s for s in steps if "cited-answers score --out results/current.json" in s.get("run", ""))
+    assert "--no-cache" in score["run"] or "NO_CACHE" in score["run"]
+    assert wf["permissions"]["actions"] == "read"
