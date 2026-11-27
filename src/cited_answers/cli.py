@@ -43,6 +43,12 @@ class Settings:
     store: str = "memory"
     dsn: str = ""
 
+    def public(self) -> dict[str, Any]:
+        """The settings as written into results: a password in the DSN is masked."""
+        import re
+
+        return {**asdict(self), "dsn": re.sub(r"(://[^:/@]+:)[^@]*@", r"\1***@", self.dsn)}
+
     @property
     def label(self) -> str:
         return f"{self.mode} · {self.size} tokens · rerank {self.rerank} · top {self.send} · {self.embedder} · {self.answerer}"
@@ -114,7 +120,7 @@ def run_set(s: Settings, use_cache: bool = True) -> dict[str, Any]:
     summary = aggregate(rows)
     summary["support_judge"] = s.judge or "heuristic (no judge model)"
     summary["load_and_index_seconds"] = round(build_seconds, 2)
-    return {"settings": asdict(s), "label": s.label, "index": {"documents": report.documents, "passages": report.passages,
+    return {"settings": s.public(), "label": s.label, "index": {"documents": report.documents, "passages": report.passages,
                                                                "not_indexed": report.not_indexed}, "summary": summary, "rows": rows}
 
 

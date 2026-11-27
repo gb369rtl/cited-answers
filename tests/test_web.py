@@ -110,3 +110,9 @@ def test_safe_name_keeps_plain_names_only():
     assert safe_name("Leave policy.md") == "Leave-policy.md"
     assert safe_name("../../etc/passwd.md") == "passwd.md"
     assert safe_name(".hidden.md") is None and safe_name("notes.pdf") is None and safe_name("") is None
+
+
+def test_results_never_carry_the_database_password():
+    s = Settings(store="postgres", dsn="postgresql://postgres:s3cret@db:5432/answers")
+    assert s.public()["dsn"] == "postgresql://postgres:***@db:5432/answers"
+    assert Settings().public()["dsn"] == ""
