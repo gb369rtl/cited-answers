@@ -10,6 +10,7 @@ Question answering over a set of documents. Every sentence of an answer quotes t
 - A quote check in code: exact, then after normalising quotes, dashes, hyphenation and spaces, then a strict fuzzy match. A sentence whose quote is not found is removed.
 - A support check: the quote must say what the sentence says. With a judge model, a sentence it rejects is removed, like one whose quote was not found; the heuristic stand-in only marks it.
 - Each quote links to its document with the quoted words marked, so a reader can check it in context.
+- Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown or text documents from the browser, or point it at a folder.
 - A 64-question set and a CI gate that fails a change that makes things worse.
 
@@ -42,8 +43,8 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | Route | What it is |
 |---|---|
 | `/` | Ask a question; with none, the example questions and the documents |
-| `/documents` | The documents and their passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once |
-| `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands) |
+| `/documents` | The documents, their status (current, draft, archived, superseded) and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once |
+| `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
 | `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
 | `/healthz` | Document and passage counts, the engines in use, whether uploads are on |
@@ -67,6 +68,18 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md` and `.txt` files |
 | Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, on in compose | |
 | Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | none | |
+
+**What a document can declare.** YAML front matter before the first heading (it is never indexed as text):
+
+```yaml
+---
+status: archived              # current (the default), draft or archived
+effective: 2024-01-01         # when it took effect
+superseded_by: leave-policy.md
+---
+```
+
+A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block.
 
 For example, with a key in your shell:
 
@@ -98,10 +111,11 @@ uv run cited-answers gate --baseline results/baseline.json --current results/run
 2. **Search by words:** the 30 best by BM25. A passage matches if it has any of the question's words, because an AND match returns nothing for most natural questions. Codes such as `E-41`, `HX-2210` and `FIN-07` are kept whole, and their parts are indexed too. In PostgreSQL this is a full-text column that weighs the title and section path above the body.
 3. **Merge:** reciprocal rank fusion with k = 60. Ranks are combined, not scores, because the two searches score on different scales.
 4. **Re-rank:** the top 20, by the chosen re-ranker.
-5. **Answer:** the top six go to the answerer, labelled P1 to P6. The answer is JSON: `{"answerable": true, "sentences": [{"text", "quote", "passage"}]}`, or `{"answerable": false}`. The prompt treats passages as data; one document carries an injected instruction to test that.
-6. **Quote check:** each quote is located in the passage it names. It is tried exactly, then after normalising (Unicode NFKC, curly quotes and dashes, soft hyphens, words broken across lines, spaces), then by a fuzzy alignment at 95% or better for quotes of 25 characters or more. The offsets and the kind of match are kept, and the page shows them. A sentence whose quote is not found is removed; an answer left with no sentences becomes "not covered".
-7. **Support check:** a judge model reads each sentence with its quote, the question, and the document and section the quote comes from, and says whether the quote supports everything the sentence states. Restating the quote, naming the subject its heading gives, or applying the quoted rule to facts in the question counts; any added fact does not. A reply the judge cannot finish or that cannot be read is left unjudged and counted apart, never scored as "no". Without a judge, a plain heuristic stands in and is labelled as such: every number must match, and most words must overlap. What happens to a sentence the check rejects is the `support` setting. `drop`, the default with a judge model, removes it and lists it under the answer, as a sentence whose quote was not found is; an answer left with no sentences becomes "not covered". `flag` keeps it with a cross. The heuristic is a stand-in, so by default it only flags. The page header says which mode is in effect.
-8. **Outcomes:** a model's safety refusal, an answer cut off at max_tokens and output that would not parse are each counted on their own, so none can pass for a correct "not covered".
+5. **Current versions first:** a passage from an archived, draft or superseded document never ranks above the current passage on the same section. That passage is moved up to just above it, or taken from the replacing document if neither search found it. Among the passages sent, current ones come first. Out-of-date passages are still sent when they are relevant, so a question about the old version can be answered.
+6. **Answer:** the top six go to the answerer, labelled P1 to P6; an out-of-date passage's label says so (`[archived, in effect from 2024-01-01, replaced by leave-policy.md]`), with a note to answer from current passages and to say which version a sentence comes from when it uses an old one. The answer is JSON: `{"answerable": true, "sentences": [{"text", "quote", "passage"}]}`, or `{"answerable": false}`. The prompt treats passages as data; one document carries an injected instruction to test that.
+7. **Quote check:** each quote is located in the passage it names. It is tried exactly, then after normalising (Unicode NFKC, curly quotes and dashes, soft hyphens, words broken across lines, spaces), then by a fuzzy alignment at 95% or better for quotes of 25 characters or more. The offsets and the kind of match are kept, and the page shows them. A sentence whose quote is not found is removed; an answer left with no sentences becomes "not covered".
+8. **Support check:** a judge model reads each sentence with its quote, the question, and the document and section the quote comes from, and says whether the quote supports everything the sentence states. Restating the quote, naming the subject its heading gives, or applying the quoted rule to facts in the question counts; any added fact does not. A reply the judge cannot finish or that cannot be read is left unjudged and counted apart, never scored as "no". Without a judge, a plain heuristic stands in and is labelled as such: every number must match, and most words must overlap. What happens to a sentence the check rejects is the `support` setting. `drop`, the default with a judge model, removes it and lists it under the answer, as a sentence whose quote was not found is; an answer left with no sentences becomes "not covered". `flag` keeps it with a cross. The heuristic is a stand-in, so by default it only flags. The page header says which mode is in effect.
+9. **Outcomes:** a model's safety refusal, an answer cut off at max_tokens and output that would not parse are each counted on their own, so none can pass for a correct "not covered".
 
 ## The question set and the gate
 
@@ -172,3 +186,4 @@ docs/                 the screenshots
 13. **Added a document reader, uploads and a JSON API,** which the design did not have. The design's success measure is whether an answer can be trusted; a reader can only check a quote in context if it links to its place in the document, and the tool is only useful on someone's own documents if they can add them. Uploads are off unless asked for (`--uploads`), take only plain `.md` and `.txt` names, and are indexed at once.
 14. **Packaged as a container,** with the sample documents seeding a volume and the scores page filled at build time, so `docker compose up` gives a working tool with no key. The design named FastAPI but no way to run it.
 15. **The support judge sees the quote in place.** The design asked the judge about the sentence and its quote alone. Measured with Claude Haiku 5.5, that rejected true sentences whose quote was a fragment ("must answer within five working days" has no subject). The judge now also gets the question and the quote's document and section, and is told that an added fact still fails. RESULTS.md has the before and after.
+16. **Documents declare their status, and archived ones rank below current ones.** The design's answer to out-of-date documents was re-indexing by content hash, which keeps the index fresh but cannot tell an archived policy from the one that replaced it. Answering from the wrong version is one of the most common complaints about these tools ([docs/user-problems.md](docs/user-problems.md), P4), so a document can say it is archived, a draft or superseded (front matter), its passages never rank above the current passage on the same section, and the page labels every clipping from one.
