@@ -1,0 +1,26 @@
+# Adds PostgreSQL with pgvector and points the app at it.
+#   docker compose -f compose.yaml -f compose.postgres.yaml up --build
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg19-trixie
+    environment:
+      POSTGRES_DB: answers
+      POSTGRES_PASSWORD: ${CITED_ANSWERS_DB_PASSWORD:-answers}
+    volumes:
+      # PostgreSQL 18 and later keep their data in a versioned folder under here.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d answers"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    environment:
+      CITED_ANSWERS_STORE: postgres
+      CITED_ANSWERS_DSN: postgresql://postgres:${CITED_ANSWERS_DB_PASSWORD:-answers}@db:5432/answers
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

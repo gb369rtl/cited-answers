@@ -1,0 +1,36 @@
+# The answer pages on http://127.0.0.1:8060/ with no key: the no-model stand-in answers.
+#   docker compose up --build
+# With PostgreSQL and pgvector as the store:
+#   docker compose -f compose.yaml -f compose.postgres.yaml up --build
+# Settings and keys come from your shell (see .env.example); nothing is written into a file.
+services:
+  app:
+    build:
+      context: .
+      args:
+        EXTRAS: ${CITED_ANSWERS_EXTRAS:-postgres}
+    image: cited-answers:dev
+    ports:
+      - "127.0.0.1:8060:8060"
+    environment:
+      CITED_ANSWERS_UPLOADS: "1"
+      CITED_ANSWERS_ANSWERER: ${CITED_ANSWERS_ANSWERER:-}
+      CITED_ANSWERS_JUDGE: ${CITED_ANSWERS_JUDGE:-}
+      CITED_ANSWERS_EMBEDDER: ${CITED_ANSWERS_EMBEDDER:-}
+      CITED_ANSWERS_RERANK: ${CITED_ANSWERS_RERANK:-}
+      CITED_ANSWERS_MODE: ${CITED_ANSWERS_MODE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      # Seeded from the image's sample documents on first start; uploads are kept here.
+      - corpus:/app/corpus
+      - data:/app/data
+      - models:/app/models
+    restart: unless-stopped
+
+volumes:
+  corpus:
+  data:
+  models:
