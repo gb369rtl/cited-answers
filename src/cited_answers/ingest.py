@@ -11,6 +11,7 @@ A document can say what it is in YAML front matter, before its first heading:
     status: archived            # current (the default), draft or archived
     effective: 2024-01-01       # the date it took effect
     superseded_by: leave-policy.md
+    access: [hr, directors]     # who may read it; no list means everyone
     ---
 
 The front matter stays in the document's text, so offsets are offsets in the file, but it
@@ -41,6 +42,7 @@ class DocMeta:
     status: str = "current"
     effective: str | None = None  # ISO date
     superseded_by: str | None = None  # the name of the document that replaces it
+    access: tuple[str, ...] | None = None  # the groups that may read it; None means everyone (see access.py)
 
     @property
     def outdated(self) -> bool:
@@ -65,7 +67,13 @@ def parse_meta(data: dict[str, Any]) -> DocMeta:
         except ValueError:
             raise ValueError(f"effective is {effective!r}; write it as a date, YYYY-MM-DD") from None
     by = data.get("superseded_by")
-    return DocMeta(status, effective.isoformat() if effective else None, str(by).strip() if by else None)
+    access = data.get("access")
+    if isinstance(access, str):
+        access = [access]
+    if access is not None and not (isinstance(access, list) and all(isinstance(g, str) and g.strip() for g in access)):
+        raise ValueError("access must be a list of group names, such as [hr, directors]")
+    return DocMeta(status, effective.isoformat() if effective else None, str(by).strip() if by else None,
+                   tuple(g.strip() for g in access) if access is not None else None)
 
 
 def front_matter(text: str) -> tuple[DocMeta, int]:

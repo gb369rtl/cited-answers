@@ -4,7 +4,7 @@
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
     cited-answers experiments [--out results/experiments.json]
-    cited-answers serve [--port 8060] [--host 0.0.0.0] [--corpus FOLDER] [--uploads]
+    cited-answers serve [--port 8060] [--host 0.0.0.0] [--corpus FOLDER] [--uploads] [--groups-header X-Forwarded-Groups]
 
 Settings: --embedder hashing|openai:MODEL|gemini:MODEL|openrouter:MODEL|local:MODEL,
 --rerank none|overlap|local:MODEL, --answerer extractive|PROVIDER:MODEL (default extractive,
@@ -193,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
 
     a = sub.add_parser("ask")
     a.add_argument("question")
+    a.add_argument("--groups", default="", help="answer as a user in these groups (comma-separated); default: no groups, "
+                                                "so only documents open to everyone are searched")
     settings_args(a)
     sc = sub.add_parser("score")
     sc.add_argument("--out", type=Path, default=Path("results/run.json"))
@@ -214,6 +216,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="the folder of .md and .txt documents to answer from (or CITED_ANSWERS_CORPUS)")
     sv.add_argument("--uploads", action="store_true", default=os.environ.get("CITED_ANSWERS_UPLOADS") == "1",
                     help="let the Documents page add files to the corpus folder (or CITED_ANSWERS_UPLOADS=1)")
+    sv.add_argument("--groups-header", default=os.environ.get("CITED_ANSWERS_GROUPS_HEADER", ""),
+                    help="read each user's groups from this request header, set by a single-sign-on proxy such as oauth2-proxy "
+                         "(X-Forwarded-Groups); trust it only when the server is reachable through that proxy alone. "
+                         "Off by default (or CITED_ANSWERS_GROUPS_HEADER)")
+    sv.add_argument("--user-header", default=os.environ.get("CITED_ANSWERS_USER_HEADER", ""),
+                    help="the header that names the user, shown in the page header (X-Forwarded-Email; or CITED_ANSWERS_USER_HEADER)")
     settings_args(sv)
     args = p.parse_args(argv)
     s = Settings(**{f: getattr(args, f) for f in asdict(Settings()) if hasattr(args, f)})
@@ -222,8 +230,10 @@ def main(argv: list[str] | None = None) -> int:
         from .pipeline import ask as run
 
         store, embedder, reranker, llm, judge, _ = build(s)
+        from .access import Viewer, parse_groups
+
         r = run(args.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge,
-                on_unsupported=s.support_mode)
+                on_unsupported=s.support_mode, viewer=Viewer(parse_groups([args.groups])))
         if r.answer.outcome != "answered":
             print(f"The documents do not cover this. ({r.answer.outcome})")
         for sent in r.answer.sentences:
@@ -263,7 +273,8 @@ def main(argv: list[str] | None = None) -> int:
         from .web import app
 
         print(f"pages on http://{args.host}:{args.port}/", flush=True)
-        uvicorn.run(app(s, Path("results"), args.corpus, uploads=args.uploads), host=args.host, port=args.port, log_level="warning")
+        uvicorn.run(app(s, Path("results"), args.corpus, uploads=args.uploads, groups_header=args.groups_header,
+                        user_header=args.user_header), host=args.host, port=args.port, log_level="warning")
     return 0
 
 

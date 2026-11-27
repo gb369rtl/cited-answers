@@ -10,10 +10,11 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .access import EVERYONE, Viewer, viewer_from_headers
 from .gate import HIGHER_IS_BETTER, limits_for
 from .search import SearchSettings
 
@@ -21,8 +22,9 @@ STATIC = Path(__file__).with_name("static")
 e = html.escape
 
 
-def shell(title: str, body: str, engines: str = "") -> str:
+def shell(title: str, body: str, engines: str = "", viewer: str = "") -> str:
     line = f'<p class="engines">{e(engines)}</p>' if engines else ""
+    line += f'<p class="viewer">{e(viewer)}</p>' if viewer else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400;0,500;0,700;1,400&family=Sofia+Sans+Condensed:wght@400;600&display=swap">
@@ -204,7 +206,12 @@ def safe_name(filename: str) -> str | None:
     return name if SAFE_NAME.match(name) else None
 
 
-def app(settings, results: Path, corpus: Path | None = None, uploads: bool = False) -> FastAPI:
+def app(settings, results: Path, corpus: Path | None = None, uploads: bool = False, groups_header: str = "",
+        user_header: str = "") -> FastAPI:
+    """The pages and the API. With `groups_header` set, each request's groups are read from that header, which only a
+    single-sign-on proxy in front of the server may set (access.py); without it, every request sees the open documents."""
+    import logging
+
     from .cli import build
     from .ingest import read_documents
     from .pipeline import CORPUS, ask, index
@@ -216,11 +223,33 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     lock = threading.Lock()  # the in-memory index is not safe to read while a new document is being added
     api = FastAPI(title="cited-answers")
     api.mount("/static", StaticFiles(directory=STATIC), name="static")
+    log = logging.getLogger("cited_answers")
+    for name, why in report.not_indexed:
+        log.warning("not indexed: %s %s", name, why)
+    restricted = sum(d.meta.access is not None for d in documents.values())
+    if restricted and not groups_header:
+        log.warning("%d document(s) are restricted to groups and no --groups-header is set, so no one can see them", restricted)
 
-    def run(q: str):
+    def viewer_of(request: Request) -> Viewer:
+        return viewer_from_headers(request.headers, groups_header, user_header)
+
+    def viewer_text(v: Viewer) -> str:
+        if not groups_header:
+            return ""
+        if not v.groups:
+            return "No groups from the sign-in proxy: showing the documents open to everyone"
+        return f"{'Signed in as ' + v.user + ' · ' if v.user else ''}groups: {', '.join(sorted(v.groups))}"
+
+    def page(title: str, body: str, v: Viewer) -> str:
+        return shell(title, body, line, viewer_text(v))
+
+    def visible(v: Viewer) -> dict:
+        return {n: d for n, d in documents.items() if v.can_see(d.meta)}
+
+    def run(q: str, v: Viewer):
         with lock:
             return ask(q, store, embedder, reranker, llm, SearchSettings(mode=settings.mode, send=settings.send), judge=judge,
-                       on_unsupported=settings.support_mode)
+                       on_unsupported=settings.support_mode, viewer=v)
 
     def reindex() -> None:
         with lock:
@@ -228,28 +257,40 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
             documents.clear()
             documents.update({d.name: d for d in read_documents(corpus)[0]})
             report.not_indexed = fresh.not_indexed
+            for name, why in fresh.not_indexed:
+                log.warning("not indexed: %s %s", name, why)
 
     @api.get("/", response_class=HTMLResponse)
-    def home(q: str = Query("")) -> str:
+    def home(request: Request, q: str = Query("")) -> str:
+        v = viewer_of(request)
+        docs_seen = visible(v)
         form = (f'<form class="ask" action="/"><label for="q">Ask the documents</label>'
                 f'<input id="q" name="q" value="{e(q)}" autocomplete="off" required><button>Ask</button></form>')
         if not q.strip():
             examples = "".join(f'<li><a href="/?q={html.escape(x, quote=True)}">{e(x)}</a></li>' for x in EXAMPLES)
-            docs = "".join(f'<li><a href="/documents/{e(n)}">{e(d.title)}</a></li>' for n, d in sorted(documents.items()))
-            intro = (f'<article class="item intro"><p class="dek">Answers from {len(documents)} company documents. Every sentence quotes the '
+            docs = "".join(f'<li><a href="/documents/{e(n)}">{e(d.title)}</a></li>' for n, d in sorted(docs_seen.items()))
+            intro = (f'<article class="item intro"><p class="dek">Answers from {len(docs_seen)} company documents. Every sentence quotes the '
                      f'passage it rests on, the quote is checked in code, and a question the documents do not cover gets a plain no.</p>'
                      f'<h2 class="near">Try</h2><ul class="examples">{examples}</ul>'
                      f'<h2 class="near">The documents</h2><ul class="docs">{docs}</ul></article>')
-            return shell("Ask the documents", form + intro, line)
-        return shell(q, form + answer_page(q, run(q), store, documents), line)
+            return page("Ask the documents", form + intro, v)
+        return page(q, form + answer_page(q, run(q, v), store, docs_seen), v)
 
     @api.get("/documents", response_class=HTMLResponse)
-    def document_list(added: str = Query(""), refused: str = Query("")) -> str:
+    def document_list(request: Request, added: str = Query(""), refused: str = Query("")) -> str:
+        v = viewer_of(request)
+        docs_seen = visible(v)
         counts = store.passage_counts()
         rows = "".join(f'<tr><td><a href="/documents/{e(n)}">{e(d.title)}</a></td><td class="src">{e(n)}</td>'
-                       f'<td class="status">{status_line(d.meta, documents) or "current"}</td>'
-                       f'<td class="n">{counts.get(n, "–")}</td></tr>' for n, d in sorted(documents.items()))
-        failed = "".join(f"<li>{e(n)}: {e(why)}</li>" for n, why in report.not_indexed)
+                       f'<td class="status">{status_line(d.meta, docs_seen) or "current"}</td>'
+                       f'<td class="src">{e(", ".join(d.meta.access)) if d.meta.access is not None else "everyone"}</td>'
+                       f'<td class="n">{counts.get(n, "–")}</td></tr>' for n, d in sorted(docs_seen.items()))
+        if groups_header:  # the names of documents that failed could belong to restricted ones
+            failed = (f'<p class="hint">{len(report.not_indexed)} file{"s" if len(report.not_indexed) > 1 else ""} could not be '
+                      f'indexed; the server log says which and why.</p>' if report.not_indexed else "")
+        else:
+            failed = "".join(f"<li>{e(n)}: {e(why)}</li>" for n, why in report.not_indexed)
+            failed = f'<h2 class="near">Not indexed</h2><ul>{failed}</ul>' if failed else ""
         notes = ""
         if added:
             notes += f'<p class="notice">Added and indexed: {e(added)}. Questions now search {"it" if "," not in added else "them"} too.</p>'
@@ -264,20 +305,24 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
             form = ('<p class="hint">To add your own documents, put .md or .txt files in a folder and start the server with '
                     '<code>--corpus FOLDER</code>, or add <code>--uploads</code> to add them from this page.</p>')
         body = (f'<article class="item"><h1>The documents</h1>{notes}<table class="agate"><thead><tr><th>Document</th><th>File</th>'
-                f'<th>Status</th><th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
-                + (f'<h2 class="near">Not indexed</h2><ul>{failed}</ul>' if failed else "") + form + "</article>")
-        return shell("The documents", body, line)
+                f'<th>Status</th><th>Who can read it</th><th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
+                + failed + form + "</article>")
+        return page("The documents", body, v)
 
     @api.post("/documents")
-    async def upload(files: list[UploadFile] = File(...)) -> RedirectResponse:
+    async def upload(request: Request, files: list[UploadFile] = File(...)) -> RedirectResponse:
         if not uploads:
             raise HTTPException(403, "uploads are off; start the server with --uploads")
+        v = viewer_of(request)
         added, refused = [], []
         for f in files:
             name = safe_name(f.filename or "")
             data = await f.read(MAX_UPLOAD_BYTES + 1)
             if name is None:
                 refused.append(f"{f.filename} (only .md and .txt files with a plain name)")
+            elif (corpus / name).exists() and not (name in documents and v.can_see(documents[name].meta)) and (
+                    name in documents or groups_header):  # never replace a document the uploader cannot read
+                refused.append(f"{name} (that name is taken)")
             elif len(data) > MAX_UPLOAD_BYTES:
                 refused.append(f"{name} (larger than 2 MB)")
             else:
@@ -299,24 +344,31 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         return RedirectResponse(f"/documents?{query}" if query else "/documents", status_code=303)
 
     @api.get("/documents/{name}", response_class=HTMLResponse)
-    def document(name: str, start: int | None = Query(None, alias="from"), end: int | None = Query(None, alias="to")) -> str:
+    def document(request: Request, name: str, start: int | None = Query(None, alias="from"),
+                 end: int | None = Query(None, alias="to")) -> str:
+        v = viewer_of(request)
         d = documents.get(name)
-        if d is None:
+        if d is None or not v.can_see(d.meta):  # the same answer either way, so a hidden name is not confirmed
             raise HTTPException(404, "no such document")
-        stale = status_line(d.meta, documents)
+        stale = status_line(d.meta, visible(v))
         head = (f'<p class="notice status">{stale}. Answers quote it only when asked about this version, and say so.</p>' if stale else
                 f'<p class="hint">In effect from {e(nice_date(d.meta.effective))}.</p>' if d.meta.effective else "")
-        return shell(d.title, f'<article class="item doc">{head}{render_document(d.text, start, end, d.body_start)}</article>', line)
+        if d.meta.access is not None:
+            head += f'<p class="hint">Readable by: {e(", ".join(d.meta.access))}.</p>'
+        return page(d.title, f'<article class="item doc">{head}{render_document(d.text, start, end, d.body_start)}</article>', v)
 
     @api.get("/api/ask")
-    def api_ask(q: str = Query(..., min_length=1)) -> dict[str, Any]:
-        reply = run(q)
+    def api_ask(request: Request, q: str = Query(..., min_length=1)) -> dict[str, Any]:
+        v = viewer_of(request)
+        reply = run(q, v)
         a = reply.answer
         return {
             "question": q, "outcome": a.outcome, "seconds": round(reply.seconds, 4),
+            "asked_as": {"user": v.user, "groups": sorted(v.groups)} if groups_header else None,
             "sentences": [{"text": s.text, "quote": s.quote, "document": store.passage(s.passage_id).document,
                            "section": store.passage(s.passage_id).section, "match": s.located.how, "supported": s.supported,
                            "document_status": status_json(store.passage(s.passage_id).meta),
+                           "document_access": list(store.passage(s.passage_id).meta.access or []) or None,
                            "document_offsets": [store.passage(s.passage_id).start + s.located.start, store.passage(s.passage_id).start + s.located.end]}
                           for s in a.sentences],
             "removed_sentences": len(a.dropped) + len(a.unsupported),
@@ -329,10 +381,12 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     @api.get("/healthz")
     def health() -> dict[str, Any]:
         return {"ok": True, "documents": len(documents), "passages": sum(store.passage_counts().values()), "engines": line,
-                "support_mode": settings.support_mode, "uploads": uploads}
+                "support_mode": settings.support_mode, "uploads": uploads,
+                "restricted_documents": sum(d.meta.access is not None for d in documents.values()),
+                "groups_header": groups_header or None}
 
     @api.get("/scores", response_class=HTMLResponse)
-    def scores() -> str:
+    def scores(request: Request) -> str:
         def grid(name: str) -> list[dict[str, Any]]:
             path = results / name
             return json.loads(path.read_text(encoding="utf-8"))["experiments"] if path.exists() else []
@@ -342,6 +396,6 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         if local:
             body += scores_page(local, "With local embedding and re-ranking models",
                                 "The answerer is still the no-model stand-in, so retrieval moves and answers barely do.")
-        return shell("Scores", body, line)
+        return page("Scores", body, viewer_of(request))
 
     return api
