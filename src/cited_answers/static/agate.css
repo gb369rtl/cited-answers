@@ -66,7 +66,10 @@ ul.examples a, ul.docs a { text-decoration-color: var(--rule-light); }
 .notice.refused { border-left-color: var(--ink); background: transparent; }
 form.upload { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--rule-light); display: grid; gap: 8px; }
 form.upload label { font: 600 13px var(--agate); text-transform: none; }
-form.upload button { justify-self: start; }
+form.upload button { justify-self: start; font: 700 15px var(--franklin); padding: 8px 18px; background: var(--ink); color: var(--ground); border: 0; border-radius: 0; cursor: pointer; }
+form.upload input[type=password] { font: 500 16px var(--franklin); padding: 6px 10px; border: 1px solid var(--ink); border-radius: 0; max-width: 26rem; }
+form.upload input[type=file] { font: 14px var(--franklin); }
+form.upload input[type=file]::file-selector-button { font: 600 14px var(--franklin); padding: 6px 12px; margin-right: 10px; background: var(--ground); color: var(--ink); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; }
 .hint { font: 13px/19px var(--agate); color: var(--ink-2); margin: 4px 0 0; }
 code { font: .86em/1 ui-monospace, "SFMono-Regular", Menlo, monospace; }
 @media (max-width: 640px) {

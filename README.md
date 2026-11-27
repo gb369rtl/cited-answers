@@ -17,6 +17,34 @@ Question answering over a set of documents. Every sentence of an answer quotes t
 
 The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RESULTS.md). Departures from the design, with the reasons, are [at the end](#departures-from-the-design).
 
+## The problem
+
+People who put a company's policies, manuals or knowledge base behind a question box, and the engineers who keep it working, run into the same failures. Over 300 documents, 13% (NotebookLM) to 40% (ChatGPT, Gemini) of answers contained at least one hallucination ([Hagar et al., 2025](https://arxiv.org/abs/2509.25498v1)), and 66% of people rely on AI output without checking it ([KPMG and the University of Melbourne, 2025](https://assets.kpmg.com/content/dam/kpmg/za/pdf/2025/AI-Global-Study-press-release.pdf)). For companies the blocker is often who can see what: 66% of surveyed Microsoft 365 organisations delayed or cancelled Copilot over fears that it would expose confidential data ([CoreView, 2026](https://www.coreview.com/news/66-percent-of-enterprises-delay-microsoft-copilot)).
+
+| What users run into | Evidence | What cited-answers does | Proof |
+|---|---|---|---|
+| Confident answers the documents do not back, and citations that do not support their sentence | 50-90% of medical answers were not fully supported by the sources they cited ([SourceCheckup, 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC12003634/)) | Every sentence must carry a quote and the passage it comes from. Code finds the quote in that passage (exactly, after normalising, or by a 95% fuzzy match) and removes a sentence whose quote is not there. A judge model checks that the quote supports the sentence and, by default, removes one it does not. Each quote links to its marked place in the document. | `test_a_sentence_with_an_invented_quote_is_removed`, `test_drop_removes_a_rejected_sentence_and_lists_it` ([tests/test_cited.py](tests/test_cited.py)); [RESULTS](RESULTS.md#2026-11-27-claude-opus-55-answering): every quote found with Claude Opus 5.5, about 12% of sentences judged unsupported while they were only flagged (64 questions); removal with a real judge: not measured yet |
+| Answering instead of saying the documents do not cover it | ChatGPT Search declined none of 200 queries, and every tool but Copilot was more likely to answer wrongly than to admit it could not ([Tow Center, 2025](https://www.cjr.org/tow_center/we-compared-eight-ai-search-engines-theyre-all-bad-at-citing-news.php)) | "Not covered" is part of the answer contract, and an answer whose sentences all fail the checks becomes "not covered". Refusals are scored both ways, so refusing everything cannot pass, and a model's safety refusals, cut-offs and unreadable replies are counted apart. | [RESULTS](RESULTS.md#2026-11-27-claude-opus-55-answering): Opus 5.5 refused all 8 uncovered questions and wrongly refused 0-7.1% of the rest (64 questions); the 5 new near misses with a model: not measured yet |
+| Answers from documents the asker may not see | 66% delayed or cancelled Copilot over oversharing ([CoreView, 2026](https://www.coreview.com/news/66-percent-of-enterprises-delay-microsoft-copilot)); OWASP asks for permission-aware vector stores ([LLM08:2025](https://genai.owasp.org/llmrisk/llm082025-vector-and-embedding-weaknesses/)) | A document lists the groups that may read it, and the user's groups come from a single-sign-on proxy's header (off by default). Both searches leave out what the user may not read before ranking, so it never reaches the model, the answer, the reader or the API. | [tests/test_permissions.py](tests/test_permissions.py): by asking, by the reader's URL, by the API, and with a spoofed header |
+| Instructions hidden in documents, and poisoned uploads | One crafted email made Microsoft 365 Copilot leak data with no click (EchoLeak, CVE-2025-32711, CVSS 9.3, [case study](https://arxiv.org/html/2509.10540v1)); five poisoned texts per question gave about 90% attack success ([PoisonedRAG, 2025](https://www.usenix.org/conference/usenixsecurity25/presentation/zou)) | The prompt treats passages as data. The answerer has no tools, and its output is escaped rather than rendered as Markdown, so there is no image link to leak through. Uploads need a token or a sign-in group. Five questions aim at injected passages. | Upload tests in [tests/test_web.py](tests/test_web.py); [RESULTS](RESULTS.md#2026-11-27-the-84-question-set-no-model): Opus rejected the one injected claim it was shown (64 questions); the no-model stand-in quoted 3 of the 4 new injected comments; a model on them: not measured yet |
+| Answers from an outdated or superseded version | "A fluent answer taken from the wrong version of a procedure" is the failure that hurts ([PnP](https://pnp.github.io/blog/post/four-facts-sharepoint-answer-version-approval-location-permission/)); outdated documents significantly degrade accuracy ([HoH, 2025](https://arxiv.org/html/2503.04800v3)) | A document declares its status, effective date and replacement in front matter. Its passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one is labelled with the document that replaces it. | [tests/test_documents.py](tests/test_documents.py); [RESULTS](RESULTS.md#2026-11-27-the-84-question-set-no-model): q01 and q02, wrong before, now right for the stand-in |
+| Quality that changes with no warning | After a forced model change, NotebookLM users found the grounding regression before any announcement ([forum, 2026](https://discuss.ai.google.dev/t/critical-regression-gemini-3-1-pro-update-feb-19-completely-broke-notebooklm-s-rag-grounding/126857)); production systems "typically have no per-query relevance labels" ([Re:CAP, 2026](https://arxiv.org/pdf/2609.24122)) | 84 labelled questions, scored on every pull request and gated against main, with noise bands from an A/A run. A nightly run gates main against the last main scores, to catch a change on the provider's side. The embedding model's id is stored with the index. | The gate tests and `test_the_quality_workflow_also_runs_nightly_against_the_last_main_scores` ([tests/test_cited.py](tests/test_cited.py)); the A/A run in [RESULTS](RESULTS.md#2026-11-27-claude-opus-55-answering) |
+| Exact codes that search by meaning misses | On LIMIT, BM25 scored 85.7 against 23.1 for the best neural model ([Weller et al., 2025](https://www.arxiv.org/abs/2508.21038)) | Search by words keeps codes such as `E-41` and `AD-140` whole and indexes their parts, and is fused with search by meaning. | [RESULTS](RESULTS.md#2026-11-27-the-84-question-set-no-model): all 12 code questions find their passage; a code that only words find is not shown, because real embedders found them all too |
+| PDFs | Even the best OCR loses at least 14% of end-to-end F1 against clean text ([OHRBench, 2025](https://arxiv.org/abs/2412.02592v4)) | A PDF's text layer is read page by page with pypdf, a clipping names its page, and a scan is refused with a reason. | [tests/test_pdf.py](tests/test_pdf.py); a set of PDF questions: not measured yet |
+
+### Not solved yet
+
+- **Office files, tables and scans.** Only Markdown, plain text and a PDF's text layer are read; layout and tables are flattened, and a scan is refused. It would take parsers for Word and spreadsheet files that keep character offsets, splitting that keeps a table together, OCR, and questions that test the parsing.
+- **Poisoned documents.** A poisoned passage passes the quote check, because its quote really is in the corpus; the check proves where a quote is, not that its document is right. It would take a review step for uploads, a trust or source label shown beside each quote, and a scan for instruction-like text.
+- **Citations attached after the fact.** A sentence can rest on a real quote that the answerer did not actually use ([Wallat et al., 2025](https://arxiv.org/abs/2412.18004)). Catching that would take answering again without the cited passage and comparing.
+- **The judge's own errors.** One Claude model checks another's sentences. It would take a judge from another model family and a sample of sentences labelled by people.
+- **Two current documents that disagree.** Status ranks an archived version below its replacement, but two current documents that contradict each other are not flagged. It would take a check across the passages sent.
+- **Conversations.** Each question is answered on its own. A follow-up mode would need its quotes checked again on every turn.
+- **Real users' questions, and a record of who saw what.** The question set is written by the author, and nothing logs which passages were sent for whom. Both would take logging questions, with opt-in labels.
+- **Whether readers open the quotes.** How often a reader follows a quote to its document is not measured.
+
+The full evidence, with every source, is in [docs/user-problems.md](docs/user-problems.md).
+
 ## Quick start
 
 **With Docker** (nothing else to install, no key needed):
@@ -32,7 +60,11 @@ export CITED_ANSWERS_UPLOAD_TOKEN=$(openssl rand -hex 24); echo "$CITED_ANSWERS_
 docker compose up --build
 ```
 
-Without a token, uploads stay off and the Documents page says how to switch them on. With no key set, the answers come from the no-model stand-in: an extractive answerer that quotes the passage sentence best covering the question. The page header always says which answerer, search, embedder and store are in use.
+Without a token, uploads stay off and the Documents page says how to switch them on.
+
+![The Documents page after an upload: each document's status and who can read it, and the form asking for the upload token](docs/upload.png)
+
+With no key set, the answers come from the no-model stand-in: an extractive answerer that quotes the passage sentence best covering the question. The page header always says which answerer, search, embedder and store are in use.
 
 **With uv** (it installs Python 3.14 for you):
 
@@ -93,7 +125,11 @@ access: [hr, directors]       # who may read it; no list means everyone
 ---
 ```
 
-A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date, an `access` that is not a list of names) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block. A PDF cannot hold front matter, so the same keys go in a file beside it, `handbook.pdf.yaml`.
+A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date, an `access` that is not a list of names) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block, so a question about the 2024 policy is answered from it, labelled:
+
+![A clipping from the archived leave policy, labelled Archived, in effect from 1 January 2024, replaced by Leave policy](docs/archived.png)
+
+A PDF cannot hold front matter, so the same keys go in a file beside it, `handbook.pdf.yaml`.
 
 **PDFs** are read with [pypdf](https://pypi.org/project/pypdf/): the text of each page, and each page becomes a section ("Fire safety handbook > Page 2"), so a clipping names its page and the reader shows the extracted text page by page. A PDF with no text that can be extracted, such as a scan, is not indexed, and the page says to run it through OCR first.
 
@@ -186,7 +222,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 24 tests, a few seconds
+uv run pytest     # 72 tests, about two seconds
 ```
 
 ## Layout
@@ -205,7 +241,7 @@ src/cited_answers/
 tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
 .github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change, and nightly)
-docs/                 the screenshots
+docs/                 the screenshots, and the research on user problems (user-problems.md)
 ```
 
 ## Departures from the design
