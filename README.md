@@ -12,7 +12,7 @@ Question answering over a set of documents. Every sentence of an answer quotes t
 - Each quote links to its document with the quoted words marked, so a reader can check it in context.
 - Documents can be restricted to groups. Behind a single-sign-on proxy, a user's groups come from a trusted header, and passages they may not read are left out of both searches, so they never reach the model, the page or the API.
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
-- Add your own Markdown or text documents from the browser, or point it at a folder.
+- Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
 - A 64-question set and a CI gate that fails a change that makes things worse.
 
 The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RESULTS.md). Departures from the design, with the reasons, are [at the end](#departures-from-the-design).
@@ -52,7 +52,7 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | Route | What it is |
 |---|---|
 | `/` | Ask a question; with none, the example questions and the documents |
-| `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once, that asks for the upload token |
+| `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each) and PDFs with a text layer (up to 20 MB), indexed at once, that asks for the upload token |
 | `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
 | `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
@@ -74,7 +74,7 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Search | `--mode` / `CITED_ANSWERS_MODE` | `hybrid` | `meaning`, `words` |
 | Passages | `--size`, `--send` | 350 tokens, top 6 | |
 | Store | `--store`, `--dsn` / `CITED_ANSWERS_STORE`, `CITED_ANSWERS_DSN` | `memory` | `postgres` (the `postgres` extra) |
-| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md` and `.txt` files |
+| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md`, `.txt` and `.pdf` files |
 | Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, asked for in compose | they also need a token or a sign-in group; with neither they stay off and the page says how to switch them on |
 | Upload token | `CITED_ANSWERS_UPLOAD_TOKEN` (environment only, so it is not in the process list) | none | at least 16 characters; entered in the form, or sent as `Authorization: Bearer ...` |
 | Upload groups | `CITED_ANSWERS_UPLOAD_GROUPS` | none | with a groups header, the sign-in groups that may add documents without a token (comma-separated) |
@@ -93,7 +93,9 @@ access: [hr, directors]       # who may read it; no list means everyone
 ---
 ```
 
-A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date, an `access` that is not a list of names) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block.
+A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date, an `access` that is not a list of names) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block. A PDF cannot hold front matter, so the same keys go in a file beside it, `handbook.pdf.yaml`.
+
+**PDFs** are read with [pypdf](https://pypi.org/project/pypdf/): the text of each page, and each page becomes a section ("Fire safety handbook > Page 2"), so a clipping names its page and the reader shows the extracted text page by page. A PDF with no text that can be extracted, such as a scan, is not indexed, and the page says to run it through OCR first.
 
 For example, with a key in your shell:
 
@@ -221,3 +223,4 @@ docs/                 the screenshots
 15. **The support judge sees the quote in place.** The design asked the judge about the sentence and its quote alone. Measured with Claude Haiku 5.5, that rejected true sentences whose quote was a fragment ("must answer within five working days" has no subject). The judge now also gets the question and the quote's document and section, and is told that an added fact still fails. RESULTS.md has the before and after.
 16. **Documents declare their status, and archived ones rank below current ones.** The design's answer to out-of-date documents was re-indexing by content hash, which keeps the index fresh but cannot tell an archived policy from the one that replaced it. Answering from the wrong version is one of the most common complaints about these tools ([docs/user-problems.md](docs/user-problems.md), P4), so a document can say it is archived, a draft or superseded (front matter), its passages never rank above the current passage on the same section, and the page labels every clipping from one.
 17. **Documents can be restricted to groups, read from a single-sign-on proxy.** The design had one shared corpus and no notion of who is asking. Oversharing is what holds back enterprise assistants (66% of surveyed Microsoft 365 organisations delayed or cancelled Copilot over it, CoreView 2026), and OWASP's LLM08 asks for permission-aware retrieval, so a document can list the groups that may read it and both searches leave out what the asking user may not read. Identity comes from a trusted proxy header rather than a login built into the app, because a company that needs permissions already has single sign-on.
+18. **PDFs are accepted, as text, page by page.** The design covered text documents only. Most company documents are PDFs, so a PDF's text layer is extracted with pypdf and each page becomes a section, which lets a clipping say which page it came from. Layout, tables and pictures are not kept, and scans are refused rather than indexed empty; OCR, Office files and tables are still out of scope.

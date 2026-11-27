@@ -59,6 +59,8 @@ ul.examples, ul.docs { padding-left: 18px; margin: 4px 0 16px; }
 ul.examples a, ul.docs a { text-decoration-color: var(--rule-light); }
 .doc h2 { font: 700 22px/28px var(--franklin); margin: 24px 0 8px; } .doc h3 { font: 600 18px/26px var(--franklin); margin: 18px 0 6px; }
 .doc h4 { font: 600 16px/24px var(--franklin); margin: 14px 0 4px; }
+.doc h3.page { font: 600 13px/18px var(--agate); color: var(--ink-2); border-top: 1px solid var(--rule-light); padding-top: 10px; margin: 22px 0 6px; }
+.doc p.pdf { white-space: pre-line; }
 .doc mark { background: var(--spot-tint); color: inherit; outline: 2px solid var(--spot); outline-offset: 1px; }
 .notice { border-left: 3px solid var(--spot); padding: 6px 10px; margin: 8px 0 16px; background: var(--spot-tint); }
 .notice.refused { border-left-color: var(--ink); background: transparent; }

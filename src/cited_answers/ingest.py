@@ -17,6 +17,12 @@ A document can say what it is in YAML front matter, before its first heading:
 The front matter stays in the document's text, so offsets are offsets in the file, but it
 is never part of a passage. Front matter that cannot be used (bad YAML, an unknown status)
 keeps the document out of the index, with the reason, rather than guessing.
+
+A PDF's text is extracted with pypdf, page by page, and each page becomes a section ("Fire
+safety handbook > Page 2"), so a clipping can say which page it came from. Offsets are offsets
+in the extracted text. A PDF cannot hold front matter, so its status and access can sit in a
+file beside it, `handbook.pdf.yaml`, with the same keys. A PDF with no text that can be
+extracted (a scan) is not indexed, with that reason.
 """
 
 from __future__ import annotations
@@ -98,6 +104,11 @@ class Document:
     hash: str
     meta: DocMeta = field(default_factory=DocMeta)
     body_start: int = 0  # where the text after any front matter begins
+    pages: list[tuple[int, int, int]] = field(default_factory=list)  # for a PDF: (page number, start, end) of each page with text
+
+    def page_at(self, offset: int) -> int | None:
+        """The PDF page an offset in the text falls on; None for a text document."""
+        return next((n for n, start, end in self.pages if start <= offset < end), None)
 
 
 @dataclass
@@ -117,11 +128,74 @@ class Passage:
         return f"{self.section}\n\n{self.text}"
 
 
+DOCUMENT_TYPES = (".md", ".txt", ".pdf")
+NO_TEXT = ("has no text that can be extracted: it may be a scan or a picture of text. Run it through OCR (for example "
+           "ocrmypdf) and add the result")
+
+
+def pdf_text(data: bytes) -> tuple[str, list[tuple[int, int, int]], str | None]:
+    """A PDF's text, its pages' spans in that text and its title. Raises ValueError with a reason a person can act on."""
+    import io
+
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise ValueError("is protected by a password; save an unprotected copy and add that")
+        texts = [(page.extract_text() or "").strip() for page in reader.pages]
+        title = str((reader.metadata or {}).get("/Title") or "").strip() or None
+    except ValueError:
+        raise
+    except (PyPdfError, OSError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"could not be read as a PDF ({type(exc).__name__}: {str(exc)[:120]})") from None
+    parts, pages, pos = [], [], 0
+    for number, text in enumerate(texts, 1):
+        if not text:
+            continue
+        if parts:
+            parts.append("\n\n")
+            pos += 2
+        parts.append(text)
+        pages.append((number, pos, pos + len(text)))
+        pos += len(text)
+    if not pages:
+        raise ValueError(NO_TEXT)
+    return "".join(parts), pages, title
+
+
+def read_pdf(path: Path) -> Document:
+    data = path.read_bytes()
+    text, pages, title = pdf_text(data)
+    side = path.with_name(path.name + ".yaml")
+    meta, digest = DocMeta(), hashlib.sha256(data)
+    if side.exists():
+        raw = side.read_bytes()
+        digest.update(raw)
+        try:
+            loaded = yaml.safe_load(raw) or {}
+        except yaml.YAMLError as exc:
+            raise ValueError(f"its {side.name} is not valid YAML ({str(exc).splitlines()[0]})") from None
+        if not isinstance(loaded, dict):
+            raise ValueError(f"its {side.name} is not a list of key: value lines")
+        meta = parse_meta(loaded)
+    return Document(path.name, title or path.stem, text, digest.hexdigest()[:16], meta, 0, pages)
+
+
 def read_documents(folder: str | Path) -> tuple[list[Document], list[tuple[str, str]]]:
-    """Every .md and .txt file in the folder. Returns the documents and the ones that failed, with why."""
+    """Every .md, .txt and .pdf file in the folder. Returns the documents and the ones that failed, with why."""
     docs, failed = [], []
     for path in sorted(Path(folder).glob("*")):
-        if path.suffix.lower() not in (".md", ".txt"):
+        if path.suffix.lower() not in DOCUMENT_TYPES:
+            continue
+        if path.suffix.lower() == ".pdf":
+            try:
+                docs.append(read_pdf(path))
+            except ValueError as exc:
+                failed.append((path.name, str(exc)))
+            except OSError as exc:
+                failed.append((path.name, f"could not be read: {exc}"))
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -148,8 +222,9 @@ HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.MULTILINE)
 def split(doc: Document, size_tokens: int = 350, overlap_tokens: int = 40) -> list[Passage]:
     """Split at headings first; a section longer than the size is cut further at paragraph or sentence ends."""
     size, overlap = size_tokens * CHARS_PER_TOKEN, overlap_tokens * CHARS_PER_TOKEN
-    heads = [(m.start(), m.end(), len(m.group(1)), m.group(2)) for m in HEADING.finditer(doc.text, doc.body_start)]
-    sections: list[tuple[str, int, int]] = []
+    # A PDF has no headings to split at: each page is a section, so every passage sits on one page.
+    heads = [] if doc.pages else [(m.start(), m.end(), len(m.group(1)), m.group(2)) for m in HEADING.finditer(doc.text, doc.body_start)]
+    sections: list[tuple[str, int, int]] = [(f"{doc.title} > Page {n}", start, end) for n, start, end in doc.pages]
     path: list[str] = []
     for i, (h_start, h_end, level, name) in enumerate(heads):
         path = path[: level - 1] + [name]
@@ -157,7 +232,7 @@ def split(doc: Document, size_tokens: int = 350, overlap_tokens: int = 40) -> li
         body_end = heads[i + 1][0] if i + 1 < len(heads) else len(doc.text)
         if doc.text[body_start:body_end].strip():
             sections.append((" > ".join(path), body_start, body_end))
-    if not heads:
+    if not heads and not doc.pages:
         sections.append((doc.title, doc.body_start, len(doc.text)))
     out: list[Passage] = []
     for section, start, end in sections:
