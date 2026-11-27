@@ -8,8 +8,10 @@ Then, in code:
 1. The quote check: each quote must appear in the passage it names (quotes.py). A sentence
    whose quote is not found is dropped; if none are left, the answer becomes "not covered".
 2. The support check: a quote can exist and still not say what the sentence claims. A judge
-   (a model, Haiku 5.5 by default) is asked about each sentence and its own quote only.
-   Without a judge model a plain heuristic stands in, and the score says so.
+   (a model, Haiku 5.5 by default) reads each sentence with its quote, in place. What happens to
+   a sentence it rejects is a setting: `drop` removes it (and an answer left with none becomes
+   "not covered"), `flag` keeps it with a mark. With a judge model the default is `drop`.
+   Without one a plain heuristic stands in, the score says so, and it only flags.
 
 A model's own outcomes are kept apart from "not covered": a safety refusal, an answer cut
 off at max_tokens, and output that would not parse are each counted on their own, so they
@@ -70,9 +72,11 @@ class Sentence:
 @dataclass
 class Answer:
     outcome: str  # answered | not_covered | refusal | cut_off | parse_error
-    sentences: list[Sentence] = field(default_factory=list)  # kept after the quote check
+    sentences: list[Sentence] = field(default_factory=list)  # what the reader is shown
     dropped: list[Sentence] = field(default_factory=list)  # their quote was not in their passage
-    emptied: bool = False  # every sentence was dropped, so the answer became "not covered"
+    unsupported: list[Sentence] = field(default_factory=list)  # the judge said the quote does not support them (drop mode)
+    emptied: bool = False  # every sentence was removed, so the answer became "not covered"
+    emptied_by: str = ""  # which check removed the last sentence: "quote" or "support"
     raw: str = ""
     cost_usd: float | None = 0.0
     latency_ms: float = 0.0
@@ -114,7 +118,7 @@ def answer(question: str, passages: list[Passage], llm: LLM, max_tokens: int = 1
         s = Sentence(str(item.get("text", "")).strip(), str(item.get("quote", "")), label, p.id if p else None, loc)
         (kept if loc.found else dropped).append(s)
     if not kept:
-        return Answer("not_covered", [], dropped, emptied=True, **base)
+        return Answer("not_covered", [], dropped, emptied=True, emptied_by="quote", **base)
     return Answer("answered", kept, dropped, **base)
 
 
@@ -155,9 +159,22 @@ def judge_support(sentence: str, quote: str, judge: LLM | None, *, question: str
     return None
 
 
-def check_support(a: Answer, judge: LLM | None = None, question: str = "", passages: dict[str, Passage] | None = None) -> Answer:
+SUPPORT_MODES = ("drop", "flag")
+
+
+def check_support(a: Answer, judge: LLM | None = None, question: str = "", passages: dict[str, Passage] | None = None,
+                  on_unsupported: str = "flag") -> Answer:
+    """Judge each sentence. With `drop`, a sentence the judge rejects is removed and kept in `a.unsupported`, and an
+    answer left with none becomes "not covered". With `flag` it stays, marked. No verdict (None) is never a rejection."""
+    if on_unsupported not in SUPPORT_MODES:
+        raise ValueError(f"on_unsupported must be one of {SUPPORT_MODES}, not {on_unsupported!r}")
     for s in a.sentences:
         p = (passages or {}).get(s.passage_id or "")
         where = f"{p.title} > {p.section.split(' > ', 1)[-1]}" if p else ""
         s.supported = judge_support(s.text, s.quote, judge, question=question, where=where)
+    if on_unsupported == "drop":
+        a.unsupported = [s for s in a.sentences if s.supported is False]
+        a.sentences = [s for s in a.sentences if s.supported is not False]
+        if a.outcome == "answered" and not a.sentences:
+            a.outcome, a.emptied, a.emptied_by = "not_covered", True, "support"
     return a

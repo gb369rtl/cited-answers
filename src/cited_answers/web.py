@@ -36,8 +36,11 @@ def answer_page(question: str, reply, store) -> str:
         why = {"not_covered": "", "refusal": " (the model declined to answer)", "cut_off": " (the answer was cut off)",
                "parse_error": " (the answer could not be read)"}.get(a.outcome, "")
         parts.append(f'<p class="refusal">The documents do not cover this.{e(why)}</p>')
-        if a.emptied:
-            parts.append(f'<p class="note">An answer was written, but none of its quotes were found in the passages it named, so it was withdrawn.</p>')
+        if a.emptied and a.emptied_by == "support":
+            parts.append('<p class="note">An answer was written, but the support check found that none of its quotes say what its '
+                         'sentences claim, so it was withdrawn.</p>')
+        elif a.emptied:
+            parts.append('<p class="note">An answer was written, but none of its quotes were found in the passages it named, so it was withdrawn.</p>')
         parts.append('<h2 class="near">Nearest passages, not used</h2><ul class="near">')
         for p in reply.passages[:3]:
             parts.append(f'<li><span class="src">{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</span> {e(p.text[:220])}…</li>')
@@ -46,7 +49,8 @@ def answer_page(question: str, reply, store) -> str:
         p = store.passage(s.passage_id)
         check = {"exact": "exact match in passage ✓", "normalised": "match in passage after normalising quotes and spaces ✓",
                  "fuzzy": f"close match in passage ({s.located.score:.0f}%) ✓"}.get(s.located.how, s.located.how)
-        support = "" if s.supported is None else (" · supports the sentence ✓" if s.supported else " · does not support the sentence ✗")
+        support = (" · the judge gave no verdict on support" if s.supported is None else
+                   (" · supports the sentence ✓" if s.supported else " · does not support the sentence ✗"))
         parts.append(f'<p class="sentence">{e(s.text)}</p><blockquote class="clip"><p>{e(s.quote)}</p>'
                      f'<footer><span class="src">{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</span> · '
                      f'<span class="check">{e(check)}{e(support)}</span> · '
@@ -54,6 +58,10 @@ def answer_page(question: str, reply, store) -> str:
     if a.dropped:
         parts.append(f'<p class="note">{len(a.dropped)} sentence{"s" if len(a.dropped) > 1 else ""} removed: '
                      f'{"its quote was" if len(a.dropped) == 1 else "their quotes were"} not found in the passage named.</p>')
+    if a.unsupported:
+        n = len(a.unsupported)
+        parts.append(f'<p class="note">{n} sentence{"s" if n > 1 else ""} removed: the support check found that '
+                     f'{"its quote does" if n == 1 else "their quotes do"} not say what {"it claims" if n == 1 else "they claim"}.</p>')
     t = reply.trace
     cited = {s.passage_id for s in a.sentences}
     parts.append('<details class="trace"><summary>How these passages were found</summary><table class="agate"><thead><tr>'
@@ -151,7 +159,10 @@ def render_document(text: str, start: int | None, end: int | None) -> str:
 def engines_line(settings) -> str:
     answerer = "the extractive stand-in (no model)" if settings.answerer == "extractive" else settings.answerer
     store = "PostgreSQL + pgvector" if settings.store == "postgres" else "in memory"
-    return f"Answers by {answerer} · search {settings.mode} · embeddings {settings.embedder} · re-rank {settings.rerank} · index {store}"
+    judge = settings.judge or "the heuristic stand-in"
+    support = "unsupported sentences removed" if settings.support_mode == "drop" else "unsupported sentences flagged"
+    return (f"Answers by {answerer} · support checked by {judge}, {support} · search {settings.mode} · "
+            f"embeddings {settings.embedder} · re-rank {settings.rerank} · index {store}")
 
 
 MAX_UPLOAD_BYTES = 2_000_000
@@ -179,7 +190,8 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
 
     def run(q: str):
         with lock:
-            return ask(q, store, embedder, reranker, llm, SearchSettings(mode=settings.mode, send=settings.send), judge=judge)
+            return ask(q, store, embedder, reranker, llm, SearchSettings(mode=settings.mode, send=settings.send), judge=judge,
+                       on_unsupported=settings.support_mode)
 
     def reindex() -> None:
         with lock:
@@ -273,14 +285,17 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                            "section": store.passage(s.passage_id).section, "match": s.located.how, "supported": s.supported,
                            "document_offsets": [store.passage(s.passage_id).start + s.located.start, store.passage(s.passage_id).start + s.located.end]}
                           for s in a.sentences],
-            "removed_sentences": len(a.dropped),
+            "removed_sentences": len(a.dropped) + len(a.unsupported),
+            "removed": {"quote_not_found": len(a.dropped), "not_supported": len(a.unsupported)},
+            "support_mode": settings.support_mode,
             "passages_sent": [{"id": p.id, "document": p.document, "section": p.section} for p in reply.passages],
         }
 
     @api.get("/health")
     @api.get("/healthz")
     def health() -> dict[str, Any]:
-        return {"ok": True, "documents": len(documents), "passages": sum(store.passage_counts().values()), "engines": line, "uploads": uploads}
+        return {"ok": True, "documents": len(documents), "passages": sum(store.passage_counts().values()), "engines": line,
+                "support_mode": settings.support_mode, "uploads": uploads}
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores() -> str:

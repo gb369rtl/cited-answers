@@ -8,7 +8,9 @@
 
 Settings: --embedder hashing|openai:MODEL|gemini:MODEL|openrouter:MODEL|local:MODEL,
 --rerank none|overlap|local:MODEL, --answerer extractive|PROVIDER:MODEL (default extractive,
-the no-model stand-in), --judge PROVIDER:MODEL (default: the heuristic), --mode hybrid|meaning|words,
+the no-model stand-in), --judge PROVIDER:MODEL (default: the heuristic), --support drop|flag (what
+happens to a sentence the judge rejects; default drop with a judge model, flag with the heuristic),
+--mode hybrid|meaning|words,
 --size TOKENS, --send N, --store memory|postgres (with --dsn). Each setting can also come from the
 environment as CITED_ANSWERS_<NAME> (CITED_ANSWERS_ANSWERER, ...). Keys come from the environment.
 """
@@ -37,17 +39,27 @@ class Settings:
     rerank: str = "overlap"
     answerer: str = "extractive"
     judge: str | None = None
+    support: str = ""  # drop | flag; empty means drop with a judge model, flag with the heuristic stand-in
     mode: str = "hybrid"
     size: int = 350
     send: int = 6
     store: str = "memory"
     dsn: str = ""
 
+    def __post_init__(self) -> None:
+        if self.support not in ("", "drop", "flag"):
+            raise ValueError(f"support must be drop or flag, not {self.support!r}")
+
+    @property
+    def support_mode(self) -> str:
+        """What happens to a sentence the support check rejects. The heuristic is a stand-in, so it only flags."""
+        return self.support or ("drop" if self.judge else "flag")
+
     def public(self) -> dict[str, Any]:
-        """The settings as written into results: a password in the DSN is masked."""
+        """The settings as written into results: a password in the DSN is masked, the support mode is the one in effect."""
         import re
 
-        return {**asdict(self), "dsn": re.sub(r"(://[^:/@]+:)[^@]*@", r"\1***@", self.dsn)}
+        return {**asdict(self), "support": self.support_mode, "dsn": re.sub(r"(://[^:/@]+:)[^@]*@", r"\1***@", self.dsn)}
 
     @property
     def label(self) -> str:
@@ -112,13 +124,15 @@ def run_set(s: Settings, use_cache: bool = True) -> dict[str, Any]:
     spans = gold_spans(questions, CORPUS)
     rows = []
     for q in questions:
-        reply = ask(q.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge)
+        reply = ask(q.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge,
+                    on_unsupported=s.support_mode)
         rows.append(score_one(q, reply, spans[q.id], store))
     if use_cache and cache:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps(cache), encoding="utf-8")
     summary = aggregate(rows)
     summary["support_judge"] = s.judge or "heuristic (no judge model)"
+    summary["support_mode"] = s.support_mode
     summary["load_and_index_seconds"] = round(build_seconds, 2)
     return {"settings": s.public(), "label": s.label, "index": {"documents": report.documents, "passages": report.passages,
                                                                "not_indexed": report.not_indexed}, "summary": summary, "rows": rows}
@@ -166,12 +180,16 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="cited-answers", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
 
+    helps = {"support": "what happens to a sentence the support check rejects: drop (removed) or flag (kept, marked); "
+                        "default drop with a --judge model, flag with the heuristic"}
+
     def settings_args(sp):
         for f, default in asdict(Settings()).items():
             kind = type(default) if default is not None else str
             env = os.environ.get(f"CITED_ANSWERS_{f.upper()}")
             sp.add_argument(f"--{f}", type=kind, default=kind(env) if env else default,
-                            help=f"default {default!r}; or set CITED_ANSWERS_{f.upper()}")
+                            choices=("", "drop", "flag") if f == "support" else None,
+                            help=f"{helps[f] + '; ' if f in helps else ''}default {default!r}; or set CITED_ANSWERS_{f.upper()}")
 
     a = sub.add_parser("ask")
     a.add_argument("question")
@@ -204,12 +222,16 @@ def main(argv: list[str] | None = None) -> int:
         from .pipeline import ask as run
 
         store, embedder, reranker, llm, judge, _ = build(s)
-        r = run(args.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge)
+        r = run(args.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge,
+                on_unsupported=s.support_mode)
         if r.answer.outcome != "answered":
             print(f"The documents do not cover this. ({r.answer.outcome})")
         for sent in r.answer.sentences:
             p_ = store.passage(sent.passage_id)
             print(f"{sent.text}\n    “{sent.quote}” — {p_.section} [{sent.located.how} match{'' if sent.supported is not False else ', not supported'}]")
+        for why, removed in (("its quote was not found", r.answer.dropped), ("its quote does not support it", r.answer.unsupported)):
+            for sent in removed:
+                print(f"Removed ({why}): {sent.text}")
     elif args.command == "score":
         result = run_set(s, use_cache=not args.no_cache)
         args.out.parent.mkdir(parents=True, exist_ok=True)
