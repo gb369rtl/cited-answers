@@ -1,0 +1,112 @@
+"""The product surface: the home page, the document reader, the JSON API, the health check and uploads."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from cited_answers.cli import Settings
+from cited_answers.pipeline import CORPUS
+from cited_answers.web import EXAMPLES, app, safe_name
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory) -> TestClient:
+    return TestClient(app(Settings(), tmp_path_factory.mktemp("results")))
+
+
+@pytest.fixture
+def corpus(tmp_path) -> Path:
+    folder = tmp_path / "corpus"
+    shutil.copytree(CORPUS, folder)
+    return folder
+
+
+def test_first_visit_explains_offers_examples_and_lists_documents(client):
+    page = client.get("/").text
+    assert "Every sentence quotes the passage it rests on" in page
+    assert all(q.replace("'", "&#x27;") in page for q in EXAMPLES)
+    assert "Leave policy" in page and "extractive stand-in (no model)" in page
+
+
+def test_every_example_behaves_as_the_home_page_promises(client):
+    """The examples are the stand-in's honest best: five it answers, one the documents do not cover."""
+    outcomes = [client.get("/api/ask", params={"q": q}).json()["outcome"] for q in EXAMPLES]
+    assert outcomes[:-1] == ["answered"] * (len(EXAMPLES) - 1)
+    assert outcomes[-1] == "not_covered"
+
+
+def test_api_answer_carries_quotes_that_sit_at_their_offsets(client):
+    d = client.get("/api/ask", params={"q": "How long must passwords be?"}).json()
+    assert d["outcome"] == "answered" and d["sentences"]
+    for s in d["sentences"]:
+        start, end = s["document_offsets"]
+        text = (CORPUS / s["document"]).read_text(encoding="utf-8")
+        assert text[start:end] == s["quote"]
+
+
+def test_a_clipping_links_to_its_document_with_the_quote_marked(client):
+    page = client.get("/", params={"q": "How long must passwords be?"}).text
+    link = page.split('href="/documents/', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+    doc = client.get("/documents/" + link).text
+    assert '<mark id="quote">Passwords must be at least 14 characters long.</mark>' in doc
+
+
+def test_missing_document_is_a_404_and_an_empty_question_is_refused(client):
+    assert client.get("/documents/nope.md").status_code == 404
+    assert client.get("/api/ask", params={"q": ""}).status_code == 422
+
+
+def test_health_and_documents_report_the_same_index(client):
+    h = client.get("/healthz").json()
+    assert h["ok"] and h["documents"] == 9 and h["passages"] == 67 and h["uploads"] is False
+    page = client.get("/documents").text
+    assert "it-security.md" in page and "--uploads" in page and 'type="file"' not in page
+
+
+def test_uploads_are_refused_unless_switched_on(client):
+    r = client.post("/documents", files={"files": ("x.md", b"# X\n\nText.", "text/markdown")})
+    assert r.status_code == 403
+
+
+def test_an_uploaded_document_is_indexed_and_answers_questions(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
+    question = "What colour lanyard do visitors wear?"
+    assert c.get("/api/ask", params={"q": question}).json()["outcome"] == "not_covered"
+    doc = b"# Visitor policy\n\n## Lanyards\n\nVisitors wear a green lanyard and are met at reception.\n"
+    r = c.post("/documents", files={"files": ("visitor-policy.md", doc, "text/markdown")}, follow_redirects=False)
+    assert r.status_code == 303 and "added=visitor-policy.md" in r.headers["location"]
+    assert (corpus / "visitor-policy.md").read_bytes() == doc
+    assert c.get("/healthz").json()["documents"] == 10
+    answer = c.get("/api/ask", params={"q": question}).json()
+    assert answer["passages_sent"][0]["document"] == "visitor-policy.md"
+    assert answer["outcome"] == "answered" and answer["sentences"][0]["document"] == "visitor-policy.md"
+    assert "Added and indexed: visitor-policy.md" in c.get(r.headers["location"]).text
+
+
+def test_unsafe_or_unreadable_uploads_are_refused_and_nothing_is_written(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
+    before = sorted(p.name for p in corpus.iterdir())
+    files = [("files", ("script.py", b"print(1)", "text/x-python")),
+             ("files", (".hidden.md", b"# Hidden\n\nx", "text/markdown")),
+             ("files", ("latin.txt", "caf\xe9".encode("latin-1"), "text/plain")),
+             ("files", ("blank.md", b"   \n", "text/markdown"))]
+    r = c.post("/documents", files=files, follow_redirects=False)
+    location = r.headers["location"]
+    assert r.status_code == 303 and "refused=" in location and "added=" not in location
+    assert sorted(p.name for p in corpus.iterdir()) == before
+
+
+def test_a_path_in_the_upload_name_is_dropped_so_the_file_stays_in_the_corpus(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
+    c.post("/documents", files={"files": ("../escape.md", b"# Escape\n\nStays inside.", "text/markdown")})
+    assert (corpus / "escape.md").exists() and not (corpus.parent / "escape.md").exists()
+
+
+def test_safe_name_keeps_plain_names_only():
+    assert safe_name("Leave policy.md") == "Leave-policy.md"
+    assert safe_name("../../etc/passwd.md") == "passwd.md"
+    assert safe_name(".hidden.md") is None and safe_name("notes.pdf") is None and safe_name("") is None

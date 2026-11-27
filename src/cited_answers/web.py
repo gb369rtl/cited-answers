@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import html
 import json
+import re
+import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .gate import HIGHER_IS_BETTER, limits_for
@@ -112,8 +114,11 @@ def scores_page(experiments: list[dict[str, Any]]) -> str:
             f'<tbody>{"".join(rows)}<tr class="limit"><th scope="row">Limit</th>{limit_row}</tr></tbody></table></article>')
 
 
-EXAMPLES = ["How long must passwords be?", "What does error E-41 mean on the desk?", "I've been here six years. Do I get extra holiday?",
-            "Can I use my bank statement instead of a receipt?", "What is part HX-2210?", "How many weeks of paid paternity leave do fathers get?"]
+# Questions the no-model stand-in answers correctly, and one the documents do not cover, so a first visit shows
+# both behaviours. Questions it gets wrong (see RESULTS.md) are left out of the examples, not hidden from the set.
+EXAMPLES = ["How long must passwords be?", "What does error E-41 mean on the desk?", "What is part HX-2210?",
+            "How do I report a lost laptop?", "How long are order records kept?",
+            "How many weeks of paid paternity leave do fathers get?"]
 
 
 def render_document(text: str, start: int | None, end: int | None) -> str:
@@ -148,20 +153,39 @@ def engines_line(settings) -> str:
     return f"Answers by {answerer} · search {settings.mode} · embeddings {settings.embedder} · re-rank {settings.rerank}"
 
 
-def app(settings, results: Path, corpus: Path | None = None) -> FastAPI:
+MAX_UPLOAD_BYTES = 2_000_000
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(md|txt)$")
+
+
+def safe_name(filename: str) -> str | None:
+    """The file's own name if it is a plain .md or .txt name, else None: no folders, no hidden files."""
+    name = Path(filename or "").name.replace(" ", "-")
+    return name if SAFE_NAME.match(name) else None
+
+
+def app(settings, results: Path, corpus: Path | None = None, uploads: bool = False) -> FastAPI:
     from .cli import build
     from .ingest import read_documents
-    from .pipeline import CORPUS, ask
+    from .pipeline import CORPUS, ask, index
 
     corpus = corpus or CORPUS
     store, embedder, reranker, llm, judge, report = build(settings, corpus)
     documents = {d.name: d for d in read_documents(corpus)[0]}
     line = engines_line(settings)
+    lock = threading.Lock()  # the in-memory index is not safe to read while a new document is being added
     api = FastAPI(title="cited-answers")
     api.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     def run(q: str):
-        return ask(q, store, embedder, reranker, llm, SearchSettings(mode=settings.mode, send=settings.send), judge=judge)
+        with lock:
+            return ask(q, store, embedder, reranker, llm, SearchSettings(mode=settings.mode, send=settings.send), judge=judge)
+
+    def reindex() -> None:
+        with lock:
+            fresh = index(corpus, store, embedder, settings.size)
+            documents.clear()
+            documents.update({d.name: d for d in read_documents(corpus)[0]})
+            report.not_indexed = fresh.not_indexed
 
     @api.get("/", response_class=HTMLResponse)
     def home(q: str = Query("")) -> str:
@@ -178,17 +202,58 @@ def app(settings, results: Path, corpus: Path | None = None) -> FastAPI:
         return shell(q, form + answer_page(q, run(q), store), line)
 
     @api.get("/documents", response_class=HTMLResponse)
-    def document_list() -> str:
-        counts: dict[str, int] = {}
-        for pid in getattr(store, "passages", {}):
-            counts[store.passage(pid).document] = counts.get(store.passage(pid).document, 0) + 1
+    def document_list(added: str = Query(""), refused: str = Query("")) -> str:
+        counts = store.passage_counts()
         rows = "".join(f'<tr><td><a href="/documents/{e(n)}">{e(d.title)}</a></td><td class="src">{e(n)}</td>'
                        f'<td class="n">{counts.get(n, "–")}</td></tr>' for n, d in sorted(documents.items()))
         failed = "".join(f"<li>{e(n)}: {e(why)}</li>" for n, why in report.not_indexed)
-        body = (f'<article class="item"><h1>The documents</h1><table class="agate"><thead><tr><th>Document</th><th>File</th>'
+        notes = ""
+        if added:
+            notes += f'<p class="notice">Added and indexed: {e(added)}. Questions now search {"it" if "," not in added else "them"} too.</p>'
+        if refused:
+            notes += f'<p class="notice refused">Not added: {e(refused)}.</p>'
+        if uploads:
+            form = ('<form class="upload" action="/documents" method="post" enctype="multipart/form-data">'
+                    '<label for="files">Add documents</label><input id="files" name="files" type="file" accept=".md,.txt" multiple required>'
+                    '<button>Add and index</button><p class="hint">Markdown or plain text, up to 2 MB each. A file with the same name '
+                    'replaces the one already there. Headings (#, ##) become the sections a quote is filed under.</p></form>')
+        else:
+            form = ('<p class="hint">To add your own documents, put .md or .txt files in a folder and start the server with '
+                    '<code>--corpus FOLDER</code>, or add <code>--uploads</code> to add them from this page.</p>')
+        body = (f'<article class="item"><h1>The documents</h1>{notes}<table class="agate"><thead><tr><th>Document</th><th>File</th>'
                 f'<th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
-                + (f'<h2 class="near">Not indexed</h2><ul>{failed}</ul>' if failed else "") + "</article>")
+                + (f'<h2 class="near">Not indexed</h2><ul>{failed}</ul>' if failed else "") + form + "</article>")
         return shell("The documents", body, line)
+
+    @api.post("/documents")
+    async def upload(files: list[UploadFile] = File(...)) -> RedirectResponse:
+        if not uploads:
+            raise HTTPException(403, "uploads are off; start the server with --uploads")
+        added, refused = [], []
+        for f in files:
+            name = safe_name(f.filename or "")
+            data = await f.read(MAX_UPLOAD_BYTES + 1)
+            if name is None:
+                refused.append(f"{f.filename} (only .md and .txt files with a plain name)")
+            elif len(data) > MAX_UPLOAD_BYTES:
+                refused.append(f"{name} (larger than 2 MB)")
+            else:
+                try:
+                    text = data.decode("utf-8")
+                except UnicodeDecodeError:
+                    refused.append(f"{name} (not UTF-8 text)")
+                    continue
+                if not text.strip():
+                    refused.append(f"{name} (empty)")
+                    continue
+                (corpus / name).write_text(text, encoding="utf-8")
+                added.append(name)
+        if added:
+            reindex()
+        from urllib.parse import urlencode
+
+        query = urlencode({k: ", ".join(v) for k, v in (("added", added), ("refused", refused)) if v})
+        return RedirectResponse(f"/documents?{query}" if query else "/documents", status_code=303)
 
     @api.get("/documents/{name}", response_class=HTMLResponse)
     def document(name: str, start: int | None = Query(None, alias="from"), end: int | None = Query(None, alias="to")) -> str:
@@ -212,8 +277,9 @@ def app(settings, results: Path, corpus: Path | None = None) -> FastAPI:
         }
 
     @api.get("/health")
+    @api.get("/healthz")
     def health() -> dict[str, Any]:
-        return {"ok": True, "documents": len(documents), "passages": report.passages, "engines": line}
+        return {"ok": True, "documents": len(documents), "passages": sum(store.passage_counts().values()), "engines": line, "uploads": uploads}
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores() -> str:
