@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .access import EVERYONE, Viewer
 from .answer import Answer, answer, check_support
 from .embed import Embedder
 from .ingest import Passage, read_documents, split
@@ -51,10 +52,13 @@ class Reply:
 
 
 def ask(question: str, store: Store, embedder: Embedder, reranker: Reranker, llm: LLM, settings: SearchSettings | None = None,
-        judge: LLM | None = None, support: bool = True, on_unsupported: str = "flag") -> Reply:
+        judge: LLM | None = None, support: bool = True, on_unsupported: str = "flag", viewer: Viewer = EVERYONE) -> Reply:
+    """Answer as `viewer`: only passages they may read are searched, and only those reach the answerer."""
     t0 = time.perf_counter()
-    trace = search(question, store, embedder, reranker, settings)
+    trace = search(question, store, embedder, reranker, settings, viewer=viewer)
     passages = [store.passage(pid) for pid in trace.sent]
+    if not all(viewer.can_see(p.meta) for p in passages):  # the searches filter already; this is the second lock
+        raise PermissionError("a passage the asking user may not read reached the answer step")
     a = answer(question, passages, llm)
     if support:
         check_support(a, judge, question, {p.id: p for p in passages}, on_unsupported)

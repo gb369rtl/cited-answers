@@ -4,6 +4,12 @@ MemoryStore needs nothing: exact cosine search and BM25 in Python. PgStore is th
 one-database answer: PostgreSQL with pgvector (HNSW) and a full-text index, in one table.
 Both record which embedding model built the index and refuse a query from another, since
 vectors from different models do not share a space.
+
+Both searches take the asking user (access.py) and leave out the passages that user may not
+read before ranking, not after, so a restricted passage is never ranked or sent for them. The
+default is EVERYONE: only documents open to everyone. Word statistics (BM25's document
+frequencies) are computed over the whole index, so a restricted document can shift rankings a
+little; its text never reaches a user who cannot read it.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ from typing import Protocol
 
 import numpy as np
 
+from .access import EVERYONE, Viewer
 from .ingest import DocMeta, Document, Passage
 
 STOP = set("a an and are as at be by can do does for from has have how i if in is it its me my of on or should so than that the "
@@ -43,10 +50,10 @@ class Store(Protocol):
     embedder_id: str | None
 
     def replace_document(self, doc: Document, passages: list[Passage], vectors: np.ndarray, embedder_id: str) -> None: ...
-    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]: ...
-    def search_words(self, query: str, k: int) -> list[tuple[str, float]]: ...
+    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str, viewer: Viewer = EVERYONE) -> list[tuple[str, float]]: ...
+    def search_words(self, query: str, k: int, viewer: Viewer = EVERYONE) -> list[tuple[str, float]]: ...
     def passage(self, pid: str) -> Passage: ...
-    def document_passages(self, name: str) -> list[Passage]: ...
+    def document_passages(self, name: str, viewer: Viewer = EVERYONE) -> list[Passage]: ...
     def documents(self) -> dict[str, str]: ...
     def passage_counts(self) -> dict[str, int]: ...
 
@@ -83,21 +90,24 @@ class MemoryStore:
         self.doc_hash[doc.name] = doc.hash
         self._index()
 
-    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]:
+    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str, viewer: Viewer = EVERYONE) -> list[tuple[str, float]]:
         if embedder_id != self.embedder_id:
             raise IndexMismatch(f"the index was built with {self.embedder_id}; the query was embedded with {embedder_id}")
-        if not self.ids:
+        visible = [i for i, pid in enumerate(self.ids) if viewer.can_see(self.passages[pid].meta)]
+        if not visible:
             return []
-        scores = self.matrix @ vector
+        scores = self.matrix[visible] @ vector
         order = np.argsort(-scores)[:k]
-        return [(self.ids[i], float(scores[i])) for i in order]
+        return [(self.ids[visible[i]], float(scores[i])) for i in order]
 
-    def search_words(self, query: str, k: int, k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
+    def search_words(self, query: str, k: int, viewer: Viewer = EVERYONE, k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
         """BM25, matching any of the query's words (an AND match returns nothing for most natural questions)."""
         q = set(tokens(query))
         n = len(self.ids)
         scored = []
         for pid, tf in self.tf.items():
+            if not viewer.can_see(self.passages[pid].meta):
+                continue
             length = sum(tf.values())
             s = 0.0
             for t in q:
@@ -113,8 +123,8 @@ class MemoryStore:
     def passage(self, pid: str) -> Passage:
         return self.passages[pid]
 
-    def document_passages(self, name: str) -> list[Passage]:
-        return sorted((p for p in self.passages.values() if p.document == name), key=lambda p: p.start)
+    def document_passages(self, name: str, viewer: Viewer = EVERYONE) -> list[Passage]:
+        return sorted((p for p in self.passages.values() if p.document == name and viewer.can_see(p.meta)), key=lambda p: p.start)
 
     def documents(self) -> dict[str, str]:
         return dict(self.doc_hash)
@@ -139,6 +149,7 @@ create table if not exists chunks (
   status       text not null default 'current',
   effective    text,
   superseded_by text,
+  access       text[],
   embedding    vector({dims}) not null,
   tsv          tsvector generated always as (
                  setweight(to_tsvector(lang, title || ' ' || section_path), 'A') || to_tsvector(lang, body)
@@ -148,6 +159,7 @@ create table if not exists chunks (
 alter table chunks add column if not exists status text not null default 'current';
 alter table chunks add column if not exists effective text;
 alter table chunks add column if not exists superseded_by text;
+alter table chunks add column if not exists access text[];
 create index if not exists chunks_embedding on chunks using hnsw (embedding vector_cosine_ops);
 create index if not exists chunks_tsv on chunks using gin (tsv);
 """
@@ -162,6 +174,8 @@ class PgStore:
 
         self.conn = psycopg.connect(dsn, autocommit=True)
         self.conn.execute("create extension if not exists vector")
+        # With the access filter in the query, keep scanning the HNSW index until k visible rows are found (pgvector 0.8+).
+        self.conn.execute("set hnsw.iterative_scan = strict_order")
         register_vector(self.conn)
         self.conn.execute(PG_SCHEMA.format(dims=dims))
         row = self.conn.execute("select value from index_meta where key = 'embedder'").fetchone()
@@ -176,29 +190,34 @@ class PgStore:
             self.conn.execute("insert into documents values (%s, %s, %s)", (doc.name, doc.title, doc.hash))
             with self.conn.cursor() as cur:
                 cur.executemany("insert into chunks (id, document, title, section_path, body, start_char, end_char, status, effective, "
-                                "superseded_by, embedding) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                                "superseded_by, access, embedding) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                                 [(p.id, p.document, p.title, p.section, p.text, p.start, p.end, p.meta.status, p.meta.effective,
-                                  p.meta.superseded_by, v) for p, v in zip(passages, vectors)])
+                                  p.meta.superseded_by, list(p.meta.access) if p.meta.access is not None else None, v)
+                                 for p, v in zip(passages, vectors)])
         self.embedder_id = embedder_id
 
-    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]:
+    VISIBLE = "(access is null or access && %s::text[])"  # the passages the asking user may read
+
+    def search_vector(self, vector: np.ndarray, k: int, embedder_id: str, viewer: Viewer = EVERYONE) -> list[tuple[str, float]]:
         if embedder_id != self.embedder_id:
             raise IndexMismatch(f"the index was built with {self.embedder_id}; the query was embedded with {embedder_id}")
-        rows = self.conn.execute("select id, 1 - (embedding <=> %s) from chunks order by embedding <=> %s limit %s", (vector, vector, k)).fetchall()
+        rows = self.conn.execute(f"select id, 1 - (embedding <=> %s) from chunks where {self.VISIBLE} order by embedding <=> %s limit %s",
+                                 (vector, sorted(viewer.groups), vector, k)).fetchall()
         return [(r[0], float(r[1])) for r in rows]
 
-    def search_words(self, query: str, k: int) -> list[tuple[str, float]]:
+    def search_words(self, query: str, k: int, viewer: Viewer = EVERYONE) -> list[tuple[str, float]]:
         # Any of the question's words (OR), not all of them, ranked by cover density.
         rows = self.conn.execute(
             "with q as (select to_tsquery('english', coalesce(nullif(array_to_string(tsvector_to_array(to_tsvector('english', %s)), ' | '), ''), 'xyzzy')) as q) "
-            "select id, ts_rank_cd(tsv, q.q) from chunks, q where tsv @@ q.q order by 2 desc limit %s", (query, k)).fetchall()
+            f"select id, ts_rank_cd(tsv, q.q) from chunks, q where tsv @@ q.q and {self.VISIBLE} order by 2 desc limit %s",
+            (query, sorted(viewer.groups), k)).fetchall()
         return [(r[0], float(r[1])) for r in rows]
 
-    COLUMNS = "id, document, title, section_path, body, start_char, end_char, status, effective, superseded_by"
+    COLUMNS = "id, document, title, section_path, body, start_char, end_char, status, effective, superseded_by, access"
 
     @staticmethod
     def _passage(r) -> Passage:
-        return Passage(*r[:7], DocMeta(r[7], r[8], r[9]))
+        return Passage(*r[:7], DocMeta(r[7], r[8], r[9], tuple(r[10]) if r[10] is not None else None))
 
     def passage(self, pid: str) -> Passage:
         r = self.conn.execute(f"select {self.COLUMNS} from chunks where id = %s", (pid,)).fetchone()
@@ -206,8 +225,9 @@ class PgStore:
             raise KeyError(pid)
         return self._passage(r)
 
-    def document_passages(self, name: str) -> list[Passage]:
-        rows = self.conn.execute(f"select {self.COLUMNS} from chunks where document = %s order by start_char", (name,)).fetchall()
+    def document_passages(self, name: str, viewer: Viewer = EVERYONE) -> list[Passage]:
+        rows = self.conn.execute(f"select {self.COLUMNS} from chunks where document = %s and {self.VISIBLE} order by start_char",
+                                 (name, sorted(viewer.groups))).fetchall()
         return [self._passage(r) for r in rows]
 
     def documents(self) -> dict[str, str]:

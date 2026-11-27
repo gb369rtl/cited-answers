@@ -10,6 +10,7 @@ Question answering over a set of documents. Every sentence of an answer quotes t
 - A quote check in code: exact, then after normalising quotes, dashes, hyphenation and spaces, then a strict fuzzy match. A sentence whose quote is not found is removed.
 - A support check: the quote must say what the sentence says. With a judge model, a sentence it rejects is removed, like one whose quote was not found; the heuristic stand-in only marks it.
 - Each quote links to its document with the quoted words marked, so a reader can check it in context.
+- Documents can be restricted to groups. Behind a single-sign-on proxy, a user's groups come from a trusted header, and passages they may not read are left out of both searches, so they never reach the model, the page or the API.
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown or text documents from the browser, or point it at a folder.
 - A 64-question set and a CI gate that fails a change that makes things worse.
@@ -43,11 +44,11 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | Route | What it is |
 |---|---|
 | `/` | Ask a question; with none, the example questions and the documents |
-| `/documents` | The documents, their status (current, draft, archived, superseded) and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once |
+| `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once |
 | `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
 | `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
-| `/healthz` | Document and passage counts, the engines in use, whether uploads are on |
+| `/healthz` | Document and passage counts, how many are restricted, the engines in use, the support mode, whether uploads are on, the groups header |
 
 <br clear="right">
 
@@ -67,6 +68,8 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Store | `--store`, `--dsn` / `CITED_ANSWERS_STORE`, `CITED_ANSWERS_DSN` | `memory` | `postgres` (the `postgres` extra) |
 | Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md` and `.txt` files |
 | Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, on in compose | |
+| Groups header | `--groups-header` / `CITED_ANSWERS_GROUPS_HEADER` | off | the header a single-sign-on proxy sets, such as `X-Forwarded-Groups` ([below](#behind-single-sign-on)) |
+| User header | `--user-header` / `CITED_ANSWERS_USER_HEADER` | off | `X-Forwarded-Email`: shown in the page header |
 | Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | none | |
 
 **What a document can declare.** YAML front matter before the first heading (it is never indexed as text):
@@ -76,10 +79,11 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 status: archived              # current (the default), draft or archived
 effective: 2024-01-01         # when it took effect
 superseded_by: leave-policy.md
+access: [hr, directors]       # who may read it; no list means everyone
 ---
 ```
 
-A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block.
+A document with front matter that cannot be used (bad YAML, an unknown status, a date that is not a date, an `access` that is not a list of names) is listed as not indexed, with the reason, rather than guessed at. `corpus/leave-policy-2024.md` carries this block.
 
 For example, with a key in your shell:
 
@@ -94,7 +98,26 @@ uv run cited-answers score --embedder openai:text-embedding-3-small --answerer a
 - The embedding model's id is stored with the index, and a query embedded by another model is refused: vectors from different models do not share a space.
 - Anthropic has no embedding API, so the four-provider choice applies to the answerer and the judge.
 
-**On a remote server:** the app listens on 127.0.0.1 only. Reach it with an SSH tunnel, `ssh -L 8060:127.0.0.1:8060 user@server`, then open http://127.0.0.1:8060/ on your own machine. It has no login, so do not expose it to the internet.
+**On a remote server:** the app listens on 127.0.0.1 only. Reach it with an SSH tunnel, `ssh -L 8060:127.0.0.1:8060 user@server`, then open http://127.0.0.1:8060/ on your own machine. It has no login of its own, so do not expose it to the internet; to share it, put it behind single sign-on.
+
+### Behind single sign-on
+
+A document's `access` list names the groups that may read it. The server learns the asking user's groups from a request header that a single-sign-on proxy sets, such as [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/)'s `X-Forwarded-Groups`. oauth2-proxy (7.15) removes any copy of that header the browser sent, then sets it from the identity provider's groups claim, joining several groups with commas.
+
+```sh
+# The proxy: users sign in with your identity provider; it forwards to the app with their groups.
+oauth2-proxy --provider=oidc --oidc-issuer-url=https://login.example.com --oidc-groups-claim=groups \
+  --email-domain=example.com --http-address=0.0.0.0:4180 --upstream=http://127.0.0.1:8060/ \
+  --pass-user-headers=true    # client id, client secret and cookie secret from OAUTH2_PROXY_* variables
+
+# The app: on 127.0.0.1, so the proxy is the only way in.
+CITED_ANSWERS_GROUPS_HEADER=X-Forwarded-Groups CITED_ANSWERS_USER_HEADER=X-Forwarded-Email uv run cited-answers serve
+```
+
+- **Trust the header only behind such a proxy.** Anyone who can reach the app directly can send any header they like. Keep the app on 127.0.0.1 or a private network that only the proxy reaches. The setting is off by default, and while it is off a groups header in a request is ignored.
+- **What a user sees:** only documents open to everyone or shared with one of their groups (matched exactly). Restricted passages are left out of both searches, not filtered afterwards, so they are never ranked, re-ranked or sent to the model; a second check refuses to answer if one ever got through. The documents list, the reader (a hidden document is a 404, the same as a missing one) and `/api/ask` follow the same rule. With no groups header, or a request without one, only open documents are searched.
+- **Not handled:** the word statistics (BM25's document frequencies) cover the whole index, so a restricted document can shift rankings slightly, though its text never reaches someone who cannot read it. There is no audit log of who was sent which passages.
+- `cited-answers ask --groups hr "..."` answers as a member of those groups, to check what a group can see.
 
 ## Measuring
 
@@ -187,3 +210,4 @@ docs/                 the screenshots
 14. **Packaged as a container,** with the sample documents seeding a volume and the scores page filled at build time, so `docker compose up` gives a working tool with no key. The design named FastAPI but no way to run it.
 15. **The support judge sees the quote in place.** The design asked the judge about the sentence and its quote alone. Measured with Claude Haiku 5.5, that rejected true sentences whose quote was a fragment ("must answer within five working days" has no subject). The judge now also gets the question and the quote's document and section, and is told that an added fact still fails. RESULTS.md has the before and after.
 16. **Documents declare their status, and archived ones rank below current ones.** The design's answer to out-of-date documents was re-indexing by content hash, which keeps the index fresh but cannot tell an archived policy from the one that replaced it. Answering from the wrong version is one of the most common complaints about these tools ([docs/user-problems.md](docs/user-problems.md), P4), so a document can say it is archived, a draft or superseded (front matter), its passages never rank above the current passage on the same section, and the page labels every clipping from one.
+17. **Documents can be restricted to groups, read from a single-sign-on proxy.** The design had one shared corpus and no notion of who is asking. Oversharing is what holds back enterprise assistants (66% of surveyed Microsoft 365 organisations delayed or cancelled Copilot over it, CoreView 2026), and OWASP's LLM08 asks for permission-aware retrieval, so a document can list the groups that may read it and both searches leave out what the asking user may not read. Identity comes from a trusted proxy header rather than a login built into the app, because a company that needs permissions already has single sign-on.

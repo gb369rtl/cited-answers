@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from .access import EVERYONE, Viewer
 from .embed import Embedder
 from .ingest import Passage
 from .store import Store, tokens
@@ -136,19 +137,20 @@ class SearchSettings:
 
 
 def search(question: str, store: Store, embedder: Embedder, reranker: Reranker, s: SearchSettings | None = None,
-           text_of: Callable[[str], str] | None = None) -> Trace:
+           text_of: Callable[[str], str] | None = None, viewer: Viewer = EVERYONE) -> Trace:
+    """Only passages `viewer` may read are searched, so no other passage is ranked, re-ranked or sent."""
     s = s or SearchSettings()
     t = Trace()
     if s.mode in ("hybrid", "meaning"):
         q = embedder.embed([question], kind="query")[0]
-        t.by_meaning = [pid for pid, _ in store.search_vector(q, s.each, embedder.id)]
+        t.by_meaning = [pid for pid, _ in store.search_vector(q, s.each, embedder.id, viewer)]
     if s.mode in ("hybrid", "words"):
-        t.by_words = [pid for pid, _ in store.search_words(question, s.each)]
+        t.by_words = [pid for pid, _ in store.search_words(question, s.each, viewer)]
     lists = [x for x in (t.by_meaning, t.by_words) if x]
     t.fused = rrf(lists, s.rrf_k) if len(lists) > 1 else (lists[0] if lists else [])
     top = t.fused[: s.rerank_top]
     text_of = text_of or (lambda pid: store.passage(pid).indexed_text)
     t.reranked = reranker.rerank(question, [(pid, text_of(pid)) for pid in top]) + t.fused[s.rerank_top:]
-    t.ordered, t.promoted = order_by_status(t.reranked, store.passage, store.document_passages, s.send)
+    t.ordered, t.promoted = order_by_status(t.reranked, store.passage, lambda name: store.document_passages(name, viewer), s.send)
     t.sent = t.ordered[: s.send]
     return t
