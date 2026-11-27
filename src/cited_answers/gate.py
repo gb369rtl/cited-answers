@@ -3,9 +3,10 @@
 - Deterministic numbers (retrieval, refusals, the quote check) are gated hard: one question
   is 1.6 points of the set, so the gate also names every question that lost its gold
   passage from the six sent, and fails if any did (unless allowed in gate.yaml).
-- Judged numbers (citation support with a judge model) carry noise even with the same
-  inputs, so they are gated against a noise band measured by running the baseline twice
-  (an A/A test): a drop inside the band warns, a drop beyond it fails.
+- Numbers that vary between identical runs carry noise: citation support (a judge model's
+  verdicts) and, with a real answerer, the answers themselves. A score with a `noise` band
+  in gate.yaml is gated against it, the band measured by running the baseline twice (an
+  A/A test): a drop inside the band is reported as noise, a drop beyond it fails.
 
 The report is a GitHub-flavoured markdown table, written to the job summary in CI.
 """
@@ -51,7 +52,7 @@ def compare(baseline: dict[str, Any], current: dict[str, Any], limits: dict[str,
             status = f"below limit {rule['min']}"
         if "max" in rule and cv > rule["max"]:
             status = f"above limit {rule['max']}"
-        if rule.get("judged"):
+        if "noise" in rule:
             band = rule.get("noise", 0.0)
             if worse > band:
                 status = f"dropped beyond the noise band ({band})"
