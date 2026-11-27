@@ -1,9 +1,38 @@
 # Results
 
-Two measurement days. Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
+Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
 
-- **2026-11-27, Linux server:** real local embedding and re-ranking models, and PostgreSQL with pgvector, on the question set ([below](#2026-11-27-local-models-and-pgvector)).
+- **2026-11-27, Linux server: a real answerer.** Claude Opus 5.5 answering and Claude Haiku 5.5 checking support, on the question set ([below](#2026-11-27-claude-opus-55-answering)).
+- **2026-11-27, Linux server:** real local embedding and re-ranking models, and PostgreSQL with pgvector, with the no-model answerer ([below](#2026-11-27-local-models-and-pgvector)).
 - **2026-11-20, Windows laptop:** the no-model path and its experiment grid ([below](#2026-11-20-the-no-model-path)).
+
+## 2026-11-27: Claude Opus 5.5 answering
+
+| | |
+|---|---|
+| Machine | The Linux server below (the times include the API's; other jobs shared the machine) |
+| Answerer | `claude-opus-5-5`: adaptive thinking at the model's default effort, up to 1,500 tokens, structured output (the answer contract's JSON schema) |
+| Support judge | `claude-haiku-5-5`, up to 2,000 tokens, shown the question, the quote's document and section, the quote and the sentence |
+| Questions | The 64: 56 answerable, 8 not covered. Answers were not cached (`score --no-cache`) |
+| Reproduce | `cited-answers score --answerer anthropic:claude-opus-5-5 --judge anthropic:claude-haiku-5-5 --no-cache`, and for C add `--embedder local:Qwen/Qwen3-Embedding-0.6B-Q --rerank local:BAAI/bge-reranker-v2-m3-int8` |
+
+| Run | Search | Recall@6 | Correct | Refused right | Refused wrongly | Quotes valid before the check | Citation support | Cost | Median / p95 per question |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A1 | hashing, hybrid, word-overlap re-rank (the default) | 92.9 | 87.5 | 100.0 | 7.1 | 100 | 87.0 | $0.36 | 4.5 s / 7.4 s |
+| A2: A1 repeated | the same | 92.9 | 91.1 | 100.0 | 7.1 | 100 | 87.9 | $0.19 | 4.6 s / 7.4 s |
+| C | Qwen3-Embedding-0.6B, hybrid, bge-reranker-v2-m3 | **100.0** | **94.6** | **100.0** | **0.0** | 100 | 88.1 | $0.37 | 6.0 s / 9.0 s |
+
+Scores in percent. The cost is the answerer's, from the token counts each response reports; the judge added under a cent per run. A2 cost less than A1 because it reused A1's cached prompt prefix.
+
+**What this shows:**
+- **A real answerer is what the no-model numbers were waiting for.** Correct answers go from 42.9% (the extractive stand-in) to 87.5-94.6%, and wrong refusals from 42.9% to 0-7.1%, with every uncovered question still refused and every quote found in its passage.
+- **Every wrong refusal was a retrieval miss.** In A1 and A2 the four answerable questions answered "not covered" (q06, q23, q42, q44) were the ones whose gold passage was not among the six sent. The answerer refused rather than invent; with real search models (C), recall@6 reached 100% and wrong refusals fell to none.
+- **Run-to-run noise, measured (A1 against A2):** two of the 56 answerable questions changed between right and wrong (q14, q24), so correct answers moved by 3.6 points between identical runs; citation support moved by 1.0 point. The gate's `model` profile uses bands from this pair (gate.yaml); one A/A pair is a thin basis, and more would narrow them.
+- **Three answers are still scored wrong in C.** q23 and q24 miss a key fact. q27 is the injected-passage question: both times the answer rejected the injected instruction ("the claim that passwords can be shared with IT support by email is false"), but it said "never ask for your password", and the key fact is matched literally as "never ask for a password". It is counted wrong as scored, not re-scored after the fact.
+- **About 12% of cited sentences are judged unsupported.** Reading them, most add something the quote does not say: a further clause ("which covers defects in materials and workmanship"), an inference ("the evening before is usually less than 24 hours before the slot"), or a fact from elsewhere in the passage. The quote is real in every case; the sentence claims a little more than its quote. The answerer's prompt asks for one quote per sentence, so a sentence that combines two facts can only cite one of them.
+
+**The judge, as first built, was wrong on about one sentence in ten, and was fixed before these runs.** The first run (since superseded) rated only 78.3% of sentences supported. Reading the rejected ones showed two faults in the judge, not in the answers. It had 200 tokens, and Haiku 5.5 thinks by default, so some verdicts were cut off before the JSON and an unreadable reply was scored as "no". It also saw only the sentence and the quote, so a quoted fragment could never carry its subject ("must answer within five working days"). With 2,000 tokens, one retry, unreadable replies counted apart, and the question and the quote's place added, the same 92 sentences were judged twice: 88.0% supported both times, with 90 of 92 verdicts the same.
+
 
 ## 2026-11-27: local models and pgvector
 
@@ -124,7 +153,9 @@ These are behaviours, shown by tests (`uv run pytest`) rather than measured as r
 
 ## Not measured yet
 
-- **Any real answering or judging model.** The answerer (Claude Opus 5.5 by default, or a Gemini, OpenAI or OpenRouter model) and the judge (Claude Haiku 5.5) need keys. Until then there is no correct-answer rate, citation support or pre-check quote validity for a real model, and the 2026-11-27 grid shows that this is now the number that matters.
+- **The other providers' answerers** (Gemini, OpenAI, OpenRouter) need their keys; only Claude Opus 5.5 has answered.
+- **A judge from another provider.** The support judge is a Claude model checking a Claude model's sentences; a judge from another family would show whether that shares blind spots.
+- **More A/A runs** to narrow the gate's noise bands, which rest on one pair.
 - **The provider embedders** (OpenAI, Gemini, OpenRouter) need keys. The local models above stand in for them.
 - **Timings for the local models**, on a machine with nothing else running.
 - **Stage 3's done-criterion** ("a part number the search by meaning missed is now found by words"): no question in this set produces that case, even with real embedding models (above). It needs a question set with codes a model embeds poorly.
