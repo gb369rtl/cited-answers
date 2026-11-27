@@ -134,3 +134,32 @@ def test_hashing_embedder_is_deterministic_and_unit_length():
     e = HashingEmbedder()
     a, b = e.embed(["leave policy"]), e.embed(["leave policy"])
     assert (a == b).all() and abs(float((a[0] ** 2).sum()) - 1) < 1e-5
+
+
+def test_a_judge_that_gives_no_verdict_is_not_counted_as_unsupported():
+    from cited_answers.answer import judge_support
+
+    cut = Turn('{"suppo', stop="max_tokens")
+    assert judge_support("s", "q", ScriptedLLM([cut, Turn("no idea")])) is None
+    assert judge_support("s", "q", ScriptedLLM([cut, Turn('{"supported": true}')])) is True
+    assert judge_support("s", "q", ScriptedLLM([Turn('{"supported": false}')])) is False
+    scripted = ScriptedLLM([Turn('{"supported": true}')])
+    judge_support("Managers answer within five days.", "must answer within five working days", scripted,
+                  question="How fast must a manager answer?", where="Leave policy > Requests")
+    sent = scripted.requests[0].messages[0].text
+    assert "How fast must a manager answer?" in sent and "Leave policy > Requests" in sent
+
+
+def test_model_profile_takes_noise_as_noise_and_fails_a_real_drop():
+    base = {"settings": {"answerer": "anthropic:claude-opus-5-5"}, "rows": [{"id": "q1", "gold_in_6": True}],
+            "summary": {"recall_at_6": 0.93, "recall_at_20_before_rerank": 0.98, "mrr": 0.87, "correct_rate": 0.911,
+                        "correct_not_covered_rate": 1.0, "false_not_covered_rate": 0.071, "quote_validity_before_check": 1.0,
+                        "citation_support": 0.879}}
+    aa = {**base, "summary": {**base["summary"], "correct_rate": 0.875, "citation_support": 0.870}}  # the measured A/A pair
+    ok, report = compare(base, aa)
+    assert ok and "within noise" in report
+    worse = {**base, "summary": {**base["summary"], "correct_rate": 0.80}}
+    ok, report = compare(base, worse)
+    assert not ok and "noise band" in report
+    lost = {**base, "rows": [{"id": "q1", "gold_in_6": False}]}
+    assert not compare(base, lost)[0]
