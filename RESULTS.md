@@ -76,6 +76,20 @@ Still the extractive stand-in answering. Scores in percent, except MRR.
 - **MRR is lower than on the 64 (0.950 against 0.991 for Qwen3 with bge-reranker-v2-m3), and all of the drop is in the new questions** (`score` with that setting, `results/run-84q-qwen3-local.json`). On the first 64 the gold passage now ranks first for every question (MRR 1.000), because the archived policy no longer outranks the current one. Below first place are the four injected questions, where the comment that repeats the question's words ranks first and the real policy second, and the two that ask what the archived version said, whose passage is placed below the current ones on purpose (fourth and fifth). Both are cases for the answerer, which is told passages are data and which passages are archived; neither can be judged without a real one.
 - **The answers do not move** (46.5% in every row): the remaining errors are the stand-in answerer's.
 
+## 2026-11-27: how long the local models take, alone on the machine
+
+The local experiment grid on the 84 questions (`experiments --grid local`), run on the Linux server (AMD EPYC 9J14, 8 logical CPUs, no GPU, onnxruntime 1.32.0, fastembed 0.9.1) with nothing else running, for its timings. The scores are the no-model answerer's, as in the grid blocks below.
+
+| Embedder and re-ranker | Load the models and index 72 passages | Median time per question (search and answer) | Recall@6 |
+|---|---:|---:|---:|
+| hashing stand-in, word overlap | 0.04 s | 0.001 s | 94.4% |
+| bge-small-en-v1.5, MiniLM-L-6 re-ranker | 1.3 s | **0.11 s** | **100%** |
+| bge-small-en-v1.5, meaning only | 0.7 s | 0.004 s | 100% |
+| Qwen3-Embedding-0.6B (quantised), bge-reranker-v2-m3 (int8) | 23.0 s | 1.19 s | 100% |
+| Qwen3-Embedding-0.6B, meaning only | 15.8 s | 0.23 s | 100% |
+
+On a CPU, bge-small with the MiniLM re-ranker reaches the same recall@6 as the Qwen3 pair on this set at about a tenth of the time per question; the cross-encoder is most of the per-question cost in both pairs. A real answerer adds its own time (4.5 to 6 s per question with Claude Opus 5.5, above). Raw file: `results/experiments-local-84q-timed.json` (not committed; `results/` holds local runs).
+
 ## 2026-11-27: Claude Opus 5.5 on the 84-question set, with unsupported sentences dropped
 
 The same answerer and judge as the 64-question runs below, on the enlarged set (71 answerable, 13 not covered, including the new archived-version, injected, code and near-miss questions), after the changes of the same day: a sentence the judge rejects is now removed by default (`--support drop`), archived passages rank below current ones, and the judge is told a passage's status.
@@ -246,5 +260,4 @@ These are behaviours, shown by tests (`uv run pytest`) rather than measured as r
 - **A judge from another provider.** The support judge is a Claude model checking a Claude model's sentences; a judge from another family would show whether that shares blind spots.
 - **More A/A runs** to narrow the gate's noise bands, which rest on one pair.
 - **The provider embedders** (OpenAI, Gemini, OpenRouter) need keys. The local models above stand in for them.
-- **Timings for the local models**, on a machine with nothing else running.
 - **Stage 3's done-criterion** ("a part number the search by meaning missed is now found by words"): no question in either set produces that case, even with real embedding models and with codes that differ by a digit or two (above). It needs a larger corpus, where many passages share a code's neighbouring words, or codes a model embeds poorly.
