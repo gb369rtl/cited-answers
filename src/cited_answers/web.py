@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import html
 import json
 import re
@@ -29,7 +30,32 @@ def shell(title: str, body: str, engines: str = "") -> str:
 <header class="mast"><a href="/">Ask the documents</a><a href="/documents">Documents</a><a href="/scores">Scores</a>{line}</header>{body}</body></html>"""
 
 
-def answer_page(question: str, reply, store) -> str:
+def nice_date(iso: str | None) -> str:
+    try:
+        d = datetime.date.fromisoformat(iso or "")
+    except ValueError:
+        return iso or ""
+    return f"{d.day} {d:%B %Y}"
+
+
+def status_line(meta, documents: dict) -> str:
+    """For an outdated document: its status, when it was in effect, and a link to what replaces it. Empty for a current one."""
+    if not meta.outdated:
+        return ""
+    out = f'<b class="stamp">{e(meta.label.capitalize())}</b>'
+    bits = [f"in effect from {e(nice_date(meta.effective))}"] if meta.effective else []
+    if meta.superseded_by:
+        d = documents.get(meta.superseded_by)
+        bits.append("replaced by " + (f'<a href="/documents/{e(meta.superseded_by)}">{e(d.title)}</a>' if d else e(meta.superseded_by)))
+    return out + (" " + ", ".join(bits) if bits else "")
+
+
+def status_json(meta) -> dict[str, Any]:
+    return {"status": meta.label, "effective": meta.effective, "superseded_by": meta.superseded_by}
+
+
+def answer_page(question: str, reply, store, documents: dict | None = None) -> str:
+    documents = documents or {}
     a = reply.answer
     parts = [f'<article class="item"><h1>{e(question)}</h1>']
     if a.outcome != "answered":
@@ -51,7 +77,9 @@ def answer_page(question: str, reply, store) -> str:
                  "fuzzy": f"close match in passage ({s.located.score:.0f}%) ✓"}.get(s.located.how, s.located.how)
         support = (" · the judge gave no verdict on support" if s.supported is None else
                    (" · supports the sentence ✓" if s.supported else " · does not support the sentence ✗"))
-        parts.append(f'<p class="sentence">{e(s.text)}</p><blockquote class="clip"><p>{e(s.quote)}</p>'
+        stale = status_line(p.meta, documents)
+        stale = f'<p class="status">{stale}</p>' if stale else ""
+        parts.append(f'<p class="sentence">{e(s.text)}</p><blockquote class="clip">{stale}<p>{e(s.quote)}</p>'
                      f'<footer><span class="src">{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</span> · '
                      f'<span class="check">{e(check)}{e(support)}</span> · '
                      f'<a href="/documents/{e(p.document)}?from={p.start + s.located.start}&to={p.start + s.located.end}#quote">in the document</a></footer></blockquote>')
@@ -71,7 +99,8 @@ def answer_page(question: str, reply, store) -> str:
         p = store.passage(pid)
         parts.append(f'<tr id="{e(pid)}"><td>{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</td><td class="n">{rank(t.by_meaning, pid)}</td>'
                      f'<td class="n">{rank(t.by_words, pid)}</td><td class="n">{rank(t.fused, pid)}</td><td class="n">{rank(t.reranked, pid)}</td>'
-                     f'<td>{"cited" if pid in cited else "sent, not cited"}</td></tr>')
+                     f'<td>{"cited" if pid in cited else "sent, not cited"}'
+                     f'{"; moved above an older version of its section" if pid in t.promoted else ""}</td></tr>')
     parts.append("</tbody></table></details></article>")
     return "".join(parts)
 
@@ -129,10 +158,10 @@ EXAMPLES = ["How long must passwords be?", "What does error E-41 mean on the des
             "How many weeks of paid paternity leave do fathers get?"]
 
 
-def render_document(text: str, start: int | None, end: int | None) -> str:
-    """A document as headings and paragraphs, with the characters from `start` to `end` marked."""
-    out, pos = [], 0
-    for block in text.split("\n\n"):
+def render_document(text: str, start: int | None, end: int | None, begin: int = 0) -> str:
+    """A document from `begin` (after any front matter) as headings and paragraphs, the characters from `start` to `end` marked."""
+    out, pos = [], begin
+    for block in text[begin:].split("\n\n"):
         b0, b1 = pos, pos + len(block)
         pos = b1 + 2
         body = block.strip()
@@ -212,12 +241,13 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                      f'<h2 class="near">Try</h2><ul class="examples">{examples}</ul>'
                      f'<h2 class="near">The documents</h2><ul class="docs">{docs}</ul></article>')
             return shell("Ask the documents", form + intro, line)
-        return shell(q, form + answer_page(q, run(q), store), line)
+        return shell(q, form + answer_page(q, run(q), store, documents), line)
 
     @api.get("/documents", response_class=HTMLResponse)
     def document_list(added: str = Query(""), refused: str = Query("")) -> str:
         counts = store.passage_counts()
         rows = "".join(f'<tr><td><a href="/documents/{e(n)}">{e(d.title)}</a></td><td class="src">{e(n)}</td>'
+                       f'<td class="status">{status_line(d.meta, documents) or "current"}</td>'
                        f'<td class="n">{counts.get(n, "–")}</td></tr>' for n, d in sorted(documents.items()))
         failed = "".join(f"<li>{e(n)}: {e(why)}</li>" for n, why in report.not_indexed)
         notes = ""
@@ -234,7 +264,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
             form = ('<p class="hint">To add your own documents, put .md or .txt files in a folder and start the server with '
                     '<code>--corpus FOLDER</code>, or add <code>--uploads</code> to add them from this page.</p>')
         body = (f'<article class="item"><h1>The documents</h1>{notes}<table class="agate"><thead><tr><th>Document</th><th>File</th>'
-                f'<th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
+                f'<th>Status</th><th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
                 + (f'<h2 class="near">Not indexed</h2><ul>{failed}</ul>' if failed else "") + form + "</article>")
         return shell("The documents", body, line)
 
@@ -273,7 +303,10 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         d = documents.get(name)
         if d is None:
             raise HTTPException(404, "no such document")
-        return shell(d.title, f'<article class="item doc">{render_document(d.text, start, end)}</article>', line)
+        stale = status_line(d.meta, documents)
+        head = (f'<p class="notice status">{stale}. Answers quote it only when asked about this version, and say so.</p>' if stale else
+                f'<p class="hint">In effect from {e(nice_date(d.meta.effective))}.</p>' if d.meta.effective else "")
+        return shell(d.title, f'<article class="item doc">{head}{render_document(d.text, start, end, d.body_start)}</article>', line)
 
     @api.get("/api/ask")
     def api_ask(q: str = Query(..., min_length=1)) -> dict[str, Any]:
@@ -283,12 +316,13 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
             "question": q, "outcome": a.outcome, "seconds": round(reply.seconds, 4),
             "sentences": [{"text": s.text, "quote": s.quote, "document": store.passage(s.passage_id).document,
                            "section": store.passage(s.passage_id).section, "match": s.located.how, "supported": s.supported,
+                           "document_status": status_json(store.passage(s.passage_id).meta),
                            "document_offsets": [store.passage(s.passage_id).start + s.located.start, store.passage(s.passage_id).start + s.located.end]}
                           for s in a.sentences],
             "removed_sentences": len(a.dropped) + len(a.unsupported),
             "removed": {"quote_not_found": len(a.dropped), "not_supported": len(a.unsupported)},
             "support_mode": settings.support_mode,
-            "passages_sent": [{"id": p.id, "document": p.document, "section": p.section} for p in reply.passages],
+            "passages_sent": [{"id": p.id, "document": p.document, "section": p.section, "status": p.meta.label} for p in reply.passages],
         }
 
     @api.get("/health")

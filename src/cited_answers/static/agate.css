@@ -25,6 +25,10 @@ a { color: var(--ink); }
 .clip { position: relative; margin: 0 0 8px 20px; padding: 8px 14px; background: var(--band); }
 .clip::before { content: "“"; position: absolute; left: -22px; top: -4px; font: 700 40px/1 var(--franklin); color: var(--spot); }
 .clip p { margin: 0; font: italic 400 16px/24px var(--franklin); }
+.clip p.status { font: 13px/20px var(--agate); color: var(--ink-2); margin: 0 0 6px; font-style: normal; }
+b.stamp { display: inline-block; background: var(--ink); color: var(--ground); font: 600 12px/18px var(--agate); padding: 0 6px; margin-right: 4px; letter-spacing: .03em; }
+td.status { white-space: normal; }
+.notice.status { border-left-color: var(--ink); background: var(--band); }
 .clip footer { margin-top: 4px; font: 13px/18px var(--agate); color: var(--ink-2); }
 .src { font-family: var(--agate); color: var(--ink-2); }
 .refusal { font: 500 19px/28px var(--franklin); }

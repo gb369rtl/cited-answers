@@ -82,10 +82,27 @@ class Answer:
     latency_ms: float = 0.0
 
 
+OUTDATED_NOTE = ("Passages marked [archived], [draft] or [superseded] are not the current version of their document. "
+                 "Answer from current passages. Use a marked passage only when the question asks about that version, "
+                 "and then say in the sentence which version it is.")
+
+
+def status_tag(p: Passage) -> str:
+    """How an outdated passage is marked for the answerer: [archived, in effect from 2024-01-01, replaced by leave-policy.md]."""
+    if not p.meta.outdated:
+        return ""
+    bits = [p.meta.label] + ([f"in effect from {p.meta.effective}"] if p.meta.effective else [])
+    bits += [f"replaced by {p.meta.superseded_by}"] if p.meta.superseded_by else []
+    return f" [{', '.join(bits)}]"
+
+
 def prompt(question: str, passages: list[Passage]) -> str:
+    """The question and the passages. A current passage's label is unchanged; an outdated one is marked, with a note."""
     parts = [f"Question: {question}", ""]
+    if any(p.meta.outdated for p in passages):
+        parts += [OUTDATED_NOTE, ""]
     for i, p in enumerate(passages, 1):
-        parts += [f"P{i} ({p.title} > {p.section.split(' > ', 1)[-1]}):", p.text, ""]
+        parts += [f"P{i} ({p.title} > {p.section.split(' > ', 1)[-1]}){status_tag(p)}:", p.text, ""]
     return "\n".join(parts)
 
 

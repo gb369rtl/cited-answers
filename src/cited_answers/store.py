@@ -15,7 +15,7 @@ from typing import Protocol
 
 import numpy as np
 
-from .ingest import Document, Passage
+from .ingest import DocMeta, Document, Passage
 
 STOP = set("a an and are as at be by can do does for from has have how i if in is it its me my of on or should so than that the "
            "their them there they this to was we what when where which who why will with would you your am get got any also into "
@@ -46,6 +46,7 @@ class Store(Protocol):
     def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]: ...
     def search_words(self, query: str, k: int) -> list[tuple[str, float]]: ...
     def passage(self, pid: str) -> Passage: ...
+    def document_passages(self, name: str) -> list[Passage]: ...
     def documents(self) -> dict[str, str]: ...
     def passage_counts(self) -> dict[str, int]: ...
 
@@ -112,6 +113,9 @@ class MemoryStore:
     def passage(self, pid: str) -> Passage:
         return self.passages[pid]
 
+    def document_passages(self, name: str) -> list[Passage]:
+        return sorted((p for p in self.passages.values() if p.document == name), key=lambda p: p.start)
+
     def documents(self) -> dict[str, str]:
         return dict(self.doc_hash)
 
@@ -132,11 +136,18 @@ create table if not exists chunks (
   start_char   integer not null,
   end_char     integer not null,
   lang         regconfig not null default 'english',
+  status       text not null default 'current',
+  effective    text,
+  superseded_by text,
   embedding    vector({dims}) not null,
   tsv          tsvector generated always as (
                  setweight(to_tsvector(lang, title || ' ' || section_path), 'A') || to_tsvector(lang, body)
                ) stored
 );
+-- Indexes built before a document could declare its status gain the columns here.
+alter table chunks add column if not exists status text not null default 'current';
+alter table chunks add column if not exists effective text;
+alter table chunks add column if not exists superseded_by text;
 create index if not exists chunks_embedding on chunks using hnsw (embedding vector_cosine_ops);
 create index if not exists chunks_tsv on chunks using gin (tsv);
 """
@@ -164,9 +175,10 @@ class PgStore:
             self.conn.execute("delete from documents where name = %s", (doc.name,))
             self.conn.execute("insert into documents values (%s, %s, %s)", (doc.name, doc.title, doc.hash))
             with self.conn.cursor() as cur:
-                cur.executemany("insert into chunks (id, document, title, section_path, body, start_char, end_char, embedding) "
-                                "values (%s, %s, %s, %s, %s, %s, %s, %s)",
-                                [(p.id, p.document, p.title, p.section, p.text, p.start, p.end, v) for p, v in zip(passages, vectors)])
+                cur.executemany("insert into chunks (id, document, title, section_path, body, start_char, end_char, status, effective, "
+                                "superseded_by, embedding) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                                [(p.id, p.document, p.title, p.section, p.text, p.start, p.end, p.meta.status, p.meta.effective,
+                                  p.meta.superseded_by, v) for p, v in zip(passages, vectors)])
         self.embedder_id = embedder_id
 
     def search_vector(self, vector: np.ndarray, k: int, embedder_id: str) -> list[tuple[str, float]]:
@@ -182,11 +194,21 @@ class PgStore:
             "select id, ts_rank_cd(tsv, q.q) from chunks, q where tsv @@ q.q order by 2 desc limit %s", (query, k)).fetchall()
         return [(r[0], float(r[1])) for r in rows]
 
+    COLUMNS = "id, document, title, section_path, body, start_char, end_char, status, effective, superseded_by"
+
+    @staticmethod
+    def _passage(r) -> Passage:
+        return Passage(*r[:7], DocMeta(r[7], r[8], r[9]))
+
     def passage(self, pid: str) -> Passage:
-        r = self.conn.execute("select id, document, title, section_path, body, start_char, end_char from chunks where id = %s", (pid,)).fetchone()
+        r = self.conn.execute(f"select {self.COLUMNS} from chunks where id = %s", (pid,)).fetchone()
         if r is None:
             raise KeyError(pid)
-        return Passage(*r)
+        return self._passage(r)
+
+    def document_passages(self, name: str) -> list[Passage]:
+        rows = self.conn.execute(f"select {self.COLUMNS} from chunks where document = %s order by start_char", (name,)).fetchall()
+        return [self._passage(r) for r in rows]
 
     def documents(self) -> dict[str, str]:
         return dict(self.conn.execute("select name, hash from documents").fetchall())

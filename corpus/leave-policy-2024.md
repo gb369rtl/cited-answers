@@ -1,3 +1,8 @@
+---
+status: archived
+effective: 2024-01-01
+superseded_by: leave-policy.md
+---
 # Leave policy (archived)
 
 Northwind Furniture Ltd. Version 3, effective 1 January 2024. Archived: replaced by version 4 on 1 April 2026. Kept for reference only.
