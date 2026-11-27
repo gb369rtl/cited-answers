@@ -13,7 +13,11 @@ services:
     ports:
       - "127.0.0.1:8060:8060"
     environment:
+      # Uploads also need a token from your shell (or a sign-in group); without one they stay off and the page says so:
+      #   CITED_ANSWERS_UPLOAD_TOKEN=$(openssl rand -hex 24) docker compose up --build
       CITED_ANSWERS_UPLOADS: "1"
+      CITED_ANSWERS_UPLOAD_TOKEN: ${CITED_ANSWERS_UPLOAD_TOKEN:-}
+      CITED_ANSWERS_UPLOAD_GROUPS: ${CITED_ANSWERS_UPLOAD_GROUPS:-}
       CITED_ANSWERS_ANSWERER: ${CITED_ANSWERS_ANSWERER:-}
       CITED_ANSWERS_JUDGE: ${CITED_ANSWERS_JUDGE:-}
       CITED_ANSWERS_SUPPORT: ${CITED_ANSWERS_SUPPORT:-}

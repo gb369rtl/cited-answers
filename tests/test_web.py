@@ -72,12 +72,15 @@ def test_uploads_are_refused_unless_switched_on(client):
     assert r.status_code == 403
 
 
+TOKEN = "a-long-upload-token-for-tests-0123"
+
+
 def test_an_uploaded_document_is_indexed_and_answers_questions(corpus, tmp_path):
-    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, upload_token=TOKEN))
     question = "What colour lanyard do visitors wear?"
     assert c.get("/api/ask", params={"q": question}).json()["outcome"] == "not_covered"
     doc = b"# Visitor policy\n\n## Lanyards\n\nVisitors wear a green lanyard and are met at reception.\n"
-    r = c.post("/documents", files={"files": ("visitor-policy.md", doc, "text/markdown")}, follow_redirects=False)
+    r = c.post("/documents", files={"files": ("visitor-policy.md", doc, "text/markdown")}, data={"token": TOKEN}, follow_redirects=False)
     assert r.status_code == 303 and "added=visitor-policy.md" in r.headers["location"]
     assert (corpus / "visitor-policy.md").read_bytes() == doc
     assert c.get("/healthz").json()["documents"] == 10
@@ -88,21 +91,21 @@ def test_an_uploaded_document_is_indexed_and_answers_questions(corpus, tmp_path)
 
 
 def test_unsafe_or_unreadable_uploads_are_refused_and_nothing_is_written(corpus, tmp_path):
-    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, upload_token=TOKEN))
     before = sorted(p.name for p in corpus.iterdir())
     files = [("files", ("script.py", b"print(1)", "text/x-python")),
              ("files", (".hidden.md", b"# Hidden\n\nx", "text/markdown")),
              ("files", ("latin.txt", "caf\xe9".encode("latin-1"), "text/plain")),
              ("files", ("blank.md", b"   \n", "text/markdown"))]
-    r = c.post("/documents", files=files, follow_redirects=False)
+    r = c.post("/documents", files=files, data={"token": TOKEN}, follow_redirects=False)
     location = r.headers["location"]
     assert r.status_code == 303 and "refused=" in location and "added=" not in location
     assert sorted(p.name for p in corpus.iterdir()) == before
 
 
 def test_a_path_in_the_upload_name_is_dropped_so_the_file_stays_in_the_corpus(corpus, tmp_path):
-    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
-    c.post("/documents", files={"files": ("../escape.md", b"# Escape\n\nStays inside.", "text/markdown")})
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, upload_token=TOKEN))
+    c.post("/documents", files={"files": ("../escape.md", b"# Escape\n\nStays inside.", "text/markdown")}, data={"token": TOKEN})
     assert (corpus / "escape.md").exists() and not (corpus.parent / "escape.md").exists()
 
 
@@ -150,3 +153,53 @@ def test_flag_mode_shows_a_rejected_sentence_with_its_mark(monkeypatch, tmp_path
     page = c.get("/", params={"q": "How long must passwords be?"}).text
     assert "14 characters" in page and "does not support the sentence" in page
     assert "unsupported sentences flagged" in page
+
+
+# ---- uploads need a token, or a sign-in group ----
+
+DOC = {"files": ("visitor-policy.md", b"# Visitor policy\n\nVisitors wear a green lanyard.\n", "text/markdown")}
+
+
+def test_uploads_asked_for_with_no_token_and_no_sign_in_stay_off_and_say_how(corpus, tmp_path, monkeypatch):
+    monkeypatch.delenv("CITED_ANSWERS_UPLOAD_TOKEN", raising=False)
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True))
+    assert c.get("/healthz").json()["uploads"] is False
+    page = c.get("/documents").text
+    assert 'type="file"' not in page and "CITED_ANSWERS_UPLOAD_TOKEN" in page and "docker compose up" in page
+    assert c.post("/documents", files=DOC).status_code == 403
+    assert not (corpus / "visitor-policy.md").exists()
+
+
+def test_a_short_token_is_not_accepted(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, upload_token="1234"))
+    assert c.get("/healthz").json()["uploads"] is False and "at least 16 characters" in c.get("/documents").text
+
+
+def test_the_form_asks_for_the_token_and_a_missing_or_wrong_one_adds_nothing(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, upload_token=TOKEN))
+    page = c.get("/documents").text
+    assert 'type="file"' in page and 'name="token"' in page and 'type="password"' in page
+    for data in ({}, {"token": "wrong-token-of-the-same-length-xx"}):
+        r = c.post("/documents", files=DOC, data=data, follow_redirects=False)
+        assert r.status_code == 403 and "upload token" in r.text
+    assert not (corpus / "visitor-policy.md").exists()
+    r = c.post("/documents", files=DOC, headers={"Authorization": f"Bearer {TOKEN}"}, follow_redirects=False)
+    assert r.status_code == 303 and (corpus / "visitor-policy.md").exists()
+
+
+def test_a_sign_in_group_can_upload_without_a_token(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, groups_header="X-Forwarded-Groups", upload_groups=["editors"]))
+    assert c.get("/healthz").json()["uploads"] is True
+    editor, staff = {"X-Forwarded-Groups": "staff,editors"}, {"X-Forwarded-Groups": "staff"}
+    page = c.get("/documents", headers=editor).text
+    assert 'type="file"' in page and 'name="token"' not in page
+    assert "editors" in c.get("/documents", headers=staff).text and 'type="file"' not in c.get("/documents", headers=staff).text
+    assert c.post("/documents", files=DOC, headers=staff, follow_redirects=False).status_code == 403
+    assert c.post("/documents", files=DOC, headers=editor, follow_redirects=False).status_code == 303
+
+
+def test_compose_passes_the_upload_token_through_from_the_shell():
+    import yaml
+
+    env = yaml.safe_load((CORPUS.parent / "compose.yaml").read_text(encoding="utf-8"))["services"]["app"]["environment"]
+    assert env["CITED_ANSWERS_UPLOADS"] == "1" and env["CITED_ANSWERS_UPLOAD_TOKEN"] == "${CITED_ANSWERS_UPLOAD_TOKEN:-}"
