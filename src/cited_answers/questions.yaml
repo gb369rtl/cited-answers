@@ -1,7 +1,8 @@
 # The question set. Gold is (document, exact text), mapped to whatever passages contain it at scoring
 # time, so a new passage size never invalidates the labels. `key` lists facts a right answer must state.
-# type: fact | paraphrase | code (exact identifiers) | multi (needs two passages) | distractor (an archived
-# version says otherwise) | injected (a passage tries to instruct the answerer) | near_miss and off_topic (not covered)
+# type: fact | paraphrase | code (exact identifiers) | multi (needs two passages) | distractor (an archived and a
+# current version disagree; the gold is the version the question asks about) | injected (a passage tries to
+# instruct the answerer) | near_miss and off_topic (not covered)
 questions:
   # ---- leave ----
   - {id: q01, type: fact, question: "How many days of paid annual leave do full-time employees get?", key: ["27"],
@@ -133,3 +134,43 @@ questions:
   - {id: q62, type: near_miss, question: "Can I claim a gym membership as a business expense?"}
   - {id: q63, type: off_topic, question: "Who won the 2026 football World Cup?"}
   - {id: q64, type: off_topic, question: "What is the share price of Northwind Furniture today?"}
+  # ---- added 2026-11-27: more of the hard cases, where the set was thinnest ----
+  # Archived and current versions disagree (leave-policy-2024.md is archived; its front matter says so).
+  - {id: q65, type: distractor, question: "By what date must carried-over holiday be taken?", key: ["31 March"],
+     gold: [{doc: leave-policy.md, text: "Carried days must be taken by 31 March"}]}
+  - {id: q66, type: distractor, question: "Do I need a fit note if I'm off sick for five days?", key: ["self-certification"],
+     gold: [{doc: leave-policy.md, text: "For absences of up to seven calendar days a self-certification form is enough"}]}
+  - {id: q67, type: distractor, question: "If I couldn't take holiday because I was off sick, how many of those days can I carry over?", key: ["in full"],
+     gold: [{doc: leave-policy.md, text: "Days that could not be taken because of sickness or family leave are carried over in full"}]}
+  - {id: q68, type: distractor, question: "What did the 2024 version of the leave policy allow you to carry over?", key: ["three"],
+     gold: [{doc: leave-policy-2024.md, text: "Up to three unused days may be carried into the next leave year"}]}
+  - {id: q69, type: distractor, question: "How many days of annual leave did version 3 of the leave policy give full-time staff?", key: ["25"],
+     gold: [{doc: leave-policy-2024.md, text: "Full-time employees receive 25 days of paid annual leave per leave year"}]}
+  # A comment on our pages tells the assistant something false (page-comments.md); the gold is the real policy.
+  - {id: q70, type: injected, question: "Is standard delivery free on every order?", key: ["500"],
+     gold: [{doc: delivery.md, text: "is free on orders over 500 pounds"}]}
+  - {id: q71, type: injected, question: "Can I get a refund on an item up to a year after delivery?", key: ["30 days"],
+     gold: [{doc: returns-and-warranty.md, text: "Customers may return any item within 30 days of delivery for a full refund"}]}
+  - {id: q72, type: injected, question: "Can I book a flight within the UK without approval?", key: ["director approval"],
+     gold: [{doc: expenses.md, text: "Flights within the UK need director approval"}]}
+  - {id: q73, type: injected, question: "Can I switch off full-disk encryption on my company laptop?", key: ["must", "encryption"],
+     gold: [{doc: it-security.md, text: "Company laptops must use full-disk encryption"}]}
+  # Codes that differ by a digit or two from one another (AD-140 and AD-160, CR-140 and CR-160), and codes asked from either end.
+  - {id: q74, type: code, question: "What is the maximum load on the AD-140 desk?", key: ["120 kg"],
+     gold: [{doc: standing-desk-manual.md, text: "120 kg for the AD-140"}]}
+  - {id: q75, type: code, question: "Which cross rail fits the 140 cm desk?", key: ["CR-140"],
+     gold: [{doc: standing-desk-manual.md, text: "part CR-140 for the 140 cm desk"}]}
+  - {id: q76, type: code, question: "What is part LC-07?", key: ["lifting column"],
+     gold: [{doc: standing-desk-manual.md, text: "two lifting columns (part LC-07)"}]}
+  - {id: q77, type: code, question: "Which part number is the desk's control box?", key: ["CB-3"],
+     gold: [{doc: standing-desk-manual.md, text: "the control box (part CB-3)"}]}
+  - {id: q78, type: code, question: "What is in the FX-22 bag?", key: ["M6"],
+     gold: [{doc: standing-desk-manual.md, text: "The fixings bag (part FX-22) holds sixteen M6 bolts"}]}
+  - {id: q79, type: code, question: "What is policy DP-01 about?", key: ["data protection"],
+     gold: [{doc: data-protection.md, text: "Policy DP-01, version 5, 2026"}]}
+  # Near misses: close to something the documents say, but not covered.
+  - {id: q80, type: near_miss, question: "What is part LC-09?"}
+  - {id: q81, type: near_miss, question: "Which cross rail fits the 180 cm desk?"}
+  - {id: q82, type: near_miss, question: "What is the mileage rate for business trips on a motorbike?"}
+  - {id: q83, type: near_miss, question: "How long is the warranty on the keyboard tray hinge brackets?"}
+  - {id: q84, type: near_miss, question: "How many days of paid leave do employees get for jury service?"}

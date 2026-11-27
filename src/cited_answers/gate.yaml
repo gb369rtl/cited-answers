@@ -5,7 +5,9 @@
 profiles:
   # The no-model path (hashing embedder, extractive answerer): what CI runs without keys. Its floors sit just
   # below what that path measures, so they catch a change that makes retrieval or refusals worse; they say
-  # nothing about how good a real answerer is.
+  # nothing about how good a real answerer is. Measured on the 84-question set (RESULTS.md): the stand-in
+  # refuses 10 of the 13 uncovered questions (it answers three near misses that share most of their words
+  # with a real passage), so that floor moved from 0.95, set on the 64-question set, to 0.75.
   no_model:
     max_questions_losing_gold: 0
     scores:
@@ -13,7 +15,7 @@ profiles:
       recall_at_20_before_rerank: {min: 0.95, max_drop: 0.02}
       mrr: {min: 0.80, max_drop: 0.03}
       correct_rate: {min: 0.40, max_drop: 0.0}
-      correct_not_covered_rate: {min: 0.95, max_drop: 0.0}
+      correct_not_covered_rate: {min: 0.75, max_drop: 0.0}
       false_not_covered_rate: {max: 0.45, max_drop: 0.0}
       quote_validity_before_check: {min: 0.99, max_drop: 0.0}
   # A real answerer and judge. Measured 2026-11-27 with Claude Opus 5.5 answering and Claude Haiku 5.5
