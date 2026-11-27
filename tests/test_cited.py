@@ -23,7 +23,7 @@ from cited_answers.store import IndexMismatch, MemoryStore
 
 def test_documents_become_passages_with_section_paths_and_exact_spans():
     docs, failed = read_documents(CORPUS)
-    assert len(docs) == 9 and failed == []
+    assert len(docs) == 10 and failed == []
     leave = next(d for d in docs if d.name == "leave-policy.md")
     passages = split(leave, 350)
     assert all(leave.text[p.start:p.end] == p.text for p in passages)
@@ -94,7 +94,7 @@ def test_support_needs_the_quote_to_say_what_the_sentence_says():
 def test_every_gold_label_is_in_its_document():
     questions = load_questions()
     spans = gold_spans(questions, CORPUS)
-    assert len(questions) == 64 and sum(not q.answerable for q in questions) == 8
+    assert len(questions) == 84 and sum(not q.answerable for q in questions) == 13
     assert all(spans[q.id] for q in questions if q.answerable)
 
 
@@ -105,8 +105,8 @@ def baseline():
 
 def test_the_no_model_baseline_scores(baseline):
     s = baseline["summary"]
-    assert s["questions"] == 64 and s["recall_at_6"] >= 0.7 and s["quote_validity_before_check"] == 1.0
-    assert s["correct_not_covered"] + s["false_not_covered"] <= 64
+    assert s["questions"] == 84 and s["recall_at_6"] >= 0.7 and s["quote_validity_before_check"] == 1.0
+    assert s["correct_not_covered"] + s["false_not_covered"] <= 84
 
 
 def test_the_gate_passes_an_unchanged_run_and_fails_a_bad_change(baseline):
@@ -260,3 +260,21 @@ def test_the_quality_workflow_also_runs_nightly_against_the_last_main_scores():
     score = next(s for s in steps if "cited-answers score --out results/current.json" in s.get("run", ""))
     assert "--no-cache" in score["run"] or "NO_CACHE" in score["run"]
     assert wf["permissions"]["actions"] == "read"
+
+
+def test_when_the_question_set_grows_the_gate_compares_the_questions_both_runs_share(baseline):
+    """A pull request that adds hard questions is compared with main on the questions main also has; floors apply to all."""
+    new = {"q80", "q81", "q82", "q83", "q84", "q74", "q75"}
+    main = {**baseline, "rows": [r for r in baseline["rows"] if r["id"] not in new]}
+    from cited_answers.score import aggregate
+
+    main["summary"] = aggregate(main["rows"])
+    ok, report = compare(main, baseline)
+    assert ok, report
+    assert "7 added" in report and f"{len(main['rows'])} questions both runs share" in report
+    broken = json.loads(json.dumps(baseline))
+    q = next(r for r in broken["rows"] if r["id"] == "q22")
+    q.update(gold_in_6=False, recall6=0.0, correct=False, outcome="not_covered", sentences=[])
+    broken["summary"] = aggregate(broken["rows"])
+    ok, report = compare(main, broken)
+    assert not ok and "q22" in report

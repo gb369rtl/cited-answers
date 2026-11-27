@@ -1,12 +1,16 @@
 """The quality gate: a change's scores against the main branch's, with limits.
 
 - Deterministic numbers (retrieval, refusals, the quote check) are gated hard: one question
-  is 1.6 points of the set, so the gate also names every question that lost its gold
+  is about 1.4 points of the set, so the gate also names every question that lost its gold
   passage from the six sent, and fails if any did (unless allowed in gate.yaml).
 - Numbers that vary between identical runs carry noise: citation support (a judge model's
   verdicts) and, with a real answerer, the answers themselves. A score with a `noise` band
   in gate.yaml is gated against it, the band measured by running the baseline twice (an
   A/A test): a drop inside the band is reported as noise, a drop beyond it fails.
+
+When the question set changes between the two runs (a pull request that adds questions), a rate
+over one set says nothing about a rate over the other. So changes are measured on the questions
+both runs share, and the floors are applied to the whole of the current set.
 
 The report is a GitHub-flavoured markdown table, written to the job summary in CI.
 """
@@ -34,23 +38,35 @@ def limits_for(run: dict[str, Any]) -> dict[str, Any]:
 
 
 def compare(baseline: dict[str, Any], current: dict[str, Any], limits: dict[str, Any] | None = None) -> tuple[bool, str]:
+    from .score import aggregate
+
     limits = limits or limits_for(current)
-    b, c = baseline["summary"], current["summary"]
+    whole = current["summary"]
+    b_ids, c_ids = {r["id"] for r in baseline["rows"]}, {r["id"] for r in current["rows"]}
+    changed = b_ids != c_ids
+    if changed:  # compare like with like: the questions both runs have
+        shared = b_ids & c_ids
+        b = aggregate([r for r in baseline["rows"] if r["id"] in shared])
+        c = aggregate([r for r in current["rows"] if r["id"] in shared])
+    else:
+        b, c = baseline["summary"], whole
     failed = False
     lines = ["| Score | Main | This change | Change | Limit | |", "|---|---:|---:|---:|---|---|"]
+    if changed:
+        lines = ["| Score | Main | This change | Change | Limit | This change, whole set | |", "|---|---:|---:|---:|---|---:|---|"]
     for name, rule in limits["scores"].items():
-        bv, cv = b.get(name), c.get(name)
-        if bv is None or cv is None:
-            lines.append(f"| {name} | {bv} | {cv} | | | not measured |")
+        bv, cv, wv = b.get(name), c.get(name), whole.get(name)
+        if bv is None or cv is None or wv is None:
+            lines.append(f"| {name} | {bv} | {cv} | | |{' |' if changed else ''} not measured |")
             continue
         better = HIGHER_IS_BETTER.get(name, True)
         delta = cv - bv
         worse = -delta if better else delta
         arrow = "" if abs(delta) < 1e-9 else ("▲" if delta > 0 else "▼")
         status = "ok"
-        if "min" in rule and cv < rule["min"]:
+        if "min" in rule and wv < rule["min"]:
             status = f"below limit {rule['min']}"
-        if "max" in rule and cv > rule["max"]:
+        if "max" in rule and wv > rule["max"]:
             status = f"above limit {rule['max']}"
         if "noise" in rule:
             band = rule.get("noise", 0.0)
@@ -63,13 +79,17 @@ def compare(baseline: dict[str, Any], current: dict[str, Any], limits: dict[str,
         bad = status not in ("ok", "within noise")
         failed |= bad
         limit = ", ".join(f"{k} {v}" for k, v in rule.items() if k in ("min", "max", "max_drop", "noise"))
-        lines.append(f"| {name} | {bv:.3f} | {cv:.3f} | {arrow} {delta:+.3f} | {limit} | {'**' + status + '**' if bad else status} |")
+        whole_cell = f" {wv:.3f} |" if changed else ""
+        lines.append(f"| {name} | {bv:.3f} | {cv:.3f} | {arrow} {delta:+.3f} | {limit} |{whole_cell} {'**' + status + '**' if bad else status} |")
     lost = [r["id"] for r in current["rows"] if r.get("gold_in_6") is False
             and any(x["id"] == r["id"] and x.get("gold_in_6") for x in baseline["rows"])]
     if len(lost) > limits.get("max_questions_losing_gold", 0):
         failed = True
         lines.append(f"\nQuestions that lost their gold passage from the six sent: {', '.join(lost)}")
     head = [("> [!CAUTION]\n> The quality gate failed.\n" if failed else "The quality gate passed.\n") + f"\nLimits: the `{profile_for(current)}` profile.\n"]
+    if changed:
+        head.append(f"The question set changed: {len(c_ids - b_ids)} added, {len(b_ids - c_ids)} removed. Changes are measured on the "
+                    f"{len(b_ids & c_ids)} questions both runs share; the limits apply to the whole set.\n")
     return not failed, "\n".join(head + lines)
 
 

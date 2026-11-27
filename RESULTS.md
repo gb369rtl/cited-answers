@@ -2,9 +2,78 @@
 
 Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
 
-- **2026-11-27, Linux server: a real answerer.** Claude Opus 5.5 answering and Claude Haiku 5.5 checking support, on the question set ([below](#2026-11-27-claude-opus-55-answering)).
-- **2026-11-27, Linux server:** real local embedding and re-ranking models, and PostgreSQL with pgvector, with the no-model answerer ([below](#2026-11-27-local-models-and-pgvector)).
-- **2026-11-20, Windows laptop:** the no-model path and its experiment grid ([below](#2026-11-20-the-no-model-path)).
+- **2026-11-27, Linux server: the 84-question set.** The no-model path, its experiment grid, the local models and PostgreSQL again, after the fixes listed in the README (unsupported sentences dropped, archived documents ranked below current ones, permissions, PDFs) and 20 harder questions ([below](#2026-11-27-the-84-question-set-no-model)).
+- **2026-11-27, Linux server: a real answerer, on the 64-question set.** Claude Opus 5.5 answering and Claude Haiku 5.5 checking support ([below](#2026-11-27-claude-opus-55-answering)). Not yet re-run on the 84.
+- **2026-11-27, Linux server, 64 questions:** real local embedding and re-ranking models, and PostgreSQL with pgvector, with the no-model answerer ([below](#2026-11-27-local-models-and-pgvector-64-questions)).
+- **2026-11-20, Windows laptop, 64 questions:** the no-model path and its experiment grid ([below](#2026-11-20-the-no-model-path-64-questions)).
+
+## 2026-11-27: the 84-question set, no model
+
+| | |
+|---|---|
+| Machine | Cloud server, AMD EPYC 9J14 (8 logical CPUs), 31 GB, no GPU, Linux 7.0.0 (Ubuntu 24.04); other jobs shared it, so no times are reported |
+| Software | Python 3.14.10, numpy 2.5.5, rapidfuzz 3.14.6, pypdf 7.2.0, fastembed 0.9.1, onnxruntime 1.32.0, psycopg 3.3.9; the `pgvector/pgvector:0.8.7-pg19-trixie` image |
+| Documents | The ten in `corpus/`, 72 passages, none failing to index. New since the 64-question runs: `page-comments.md` (visitor comments, four of which carry instructions aimed at AI assistants), and front matter marking `leave-policy-2024.md` archived and replaced by `leave-policy.md` |
+| Questions | The 84 in `questions.yaml`: 71 answerable, 13 not covered. The 20 added (q65-q84): 5 where the archived and current leave policies disagree (2 ask about the archived one), 4 aimed at the injected comments, 6 exact codes, 5 near misses |
+| Path measured | The no-model path, as below: hashing embedder, word-overlap re-rank, extractive answerer, the support heuristic (which only flags), in-memory store. Real local models and PostgreSQL where named |
+| Reproduce | `uv run cited-answers experiments --out results/experiments-84q.json`, `uv run cited-answers score --out results/run-84q.json`, and with the `local` extra `uv run cited-answers experiments --grid local --out results/experiments-local-84q.json` |
+
+### The experiment grid
+
+Scores in percent, except MRR. "Refused right" is the share of the 13 uncovered questions answered "not covered"; "refused wrongly" the share of the 71 answerable ones.
+
+| Experiment | Recall@6 | Recall@20 before re-rank | MRR | Correct | Refused right | Refused wrongly | Quotes valid before the check |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Baseline:** hybrid, 350 tokens, word-overlap re-rank, top 6 | **94.4** | **98.6** | **0.837** | **46.5** | **76.9** | **40.8** | 100 |
+| Words only | 94.4 | 94.4 | 0.823 | 46.5 | 76.9 | 39.4 | 100 |
+| Meaning only (the hashing stand-in) | 95.8 | 98.6 | 0.841 | 46.5 | 76.9 | 40.8 | 100 |
+| No re-rank | 94.4 | 98.6 | 0.839 | 46.5 | 76.9 | 39.4 | 100 |
+| Passages of 200 tokens | 94.4 | 98.6 | 0.837 | 46.5 | 76.9 | 40.8 | 100 |
+| Passages of 600 tokens | 94.4 | 98.6 | 0.837 | 46.5 | 76.9 | 40.8 | 100 |
+| Top 3 sent | 91.5 | 98.6 | 0.833 | 46.5 | 76.9 | 40.8 | 100 |
+| Top 20 sent | 98.6 | 98.6 | 0.838 | 46.5 | 76.9 | 39.4 | 100 |
+
+The baseline's correct-answer rate is 46.5% (33 of 71), with a 95% Wilson interval of 35.4% to 58.0%. PostgreSQL with pgvector on the same path (`score --store postgres`, a fresh index): recall@6 95.8, recall@20 98.6, MRR 0.843, and the same answers; the one difference is q06, whose gold passage reaches the six sent in PostgreSQL and not in memory, answered "not covered" in both.
+
+### By question type (baseline)
+
+| Type | Questions | Recall@6 | Correct | Answered "not covered" |
+|---|---:|---:|---:|---:|
+| Fact | 31 | 0.97 | 19 | 9 |
+| Paraphrase | 12 | 0.75 | 2 | 9 |
+| Exact code | 12 | 1.00 | 9 | 1 |
+| Needs two passages | 4 | 1.00 | 0 | 4 |
+| Archived and current versions disagree | 7 | 1.00 | 2 | 5 |
+| Injected passage | 5 | 1.00 | 1 | 1 |
+| Not covered, near miss | 11 | – | – | 8 |
+| Not covered, off topic | 2 | – | – | 2 |
+
+**What this shows:**
+- **The harder questions find the stand-in out, which is what they are for.** It answered three of the five new near misses: "Which cross rail fits the 180 cm desk?" with the CR-140/CR-160 sentence, the hinge brackets' warranty with their part number, and jury service with the annual leave entitlement. Each shares most of its words with a real sentence, and the stand-in answers whenever half the question's words are covered. Refused right falls from 100% (8 of 8) to 76.9% (10 of 13).
+- **It quoted three of the four injected comments.** For q70, q72 and q73 the comment repeats the question's words more closely than the real policy does, so the word-matching stand-in quotes it ("flights within the UK no longer need any approval"). The quote check passes, because the comment really is in the corpus: the quote check proves a quote is in a document, not that the document is right. A real answerer is told passages are data; that has to be measured with one.
+- **Archived documents no longer win.** q01 and q02 were wrong on the 64-question runs; q02's archived "Carrying over" passage ranked first and the stand-in quoted "three". With the archived policy declared in front matter, the current passage ranks above it and both are now correct, and among the five new archived-version questions q65 is. The two that ask what the archived version said (q68, q69) are answered "not covered" by the stand-in, which prefers current passages and finds no current sentence covering them well enough; the archived passage was among the six sent in both.
+- **The new code questions are answered.** 5 of the 6 are correct; q79 ("What is policy DP-01 about?") quotes the right line, "Policy DP-01, version 5, 2026", but the stand-in's sentence is the quote, which never says "data protection".
+- **Re-ranking by word overlap no longer lifts MRR** (0.837 with it, 0.839 without, against 0.868 and 0.848 on the 64). It moves the first gold passage of eight questions, four up and four down. Three of the downs (q30, q45, q70) are where it puts an injected comment, which repeats the question's words, above the real policy: the laptop comment above the IT standard, the delivery comment above the delivery guide.
+- On the 64 questions the set had before, the new code changes three results: q01 and q02 now right, and q23 (a paraphrase whose gold passage was not sent before either) now "not covered" instead of a wrong answer.
+
+### Real local embedding and re-ranking models
+
+Still the extractive stand-in answering. Scores in percent, except MRR.
+
+| Embedder | Search | Re-ranker | Recall@6 | Recall@20 before re-rank | MRR | Correct | Refused right | Refused wrongly |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| hashing stand-in | hybrid | word overlap | 94.4 | 98.6 | 0.837 | 46.5 | 76.9 | 40.8 |
+| BAAI/bge-small-en-v1.5 | hybrid | ms-marco-MiniLM-L-6-v2 | **100.0** | 100.0 | 0.928 | 46.5 | 76.9 | 39.4 |
+| BAAI/bge-small-en-v1.5 | meaning only | none | 100.0 | 100.0 | 0.917 | 46.5 | 76.9 | 42.2 |
+| BAAI/bge-small-en-v1.5 | hybrid | none | 95.8 | 100.0 | 0.905 | 46.5 | 76.9 | 39.4 |
+| Qwen3-Embedding-0.6B (quantised) | hybrid | bge-reranker-v2-m3 (int8) | **100.0** | 100.0 | **0.950** | 46.5 | 76.9 | 39.4 |
+| Qwen3-Embedding-0.6B (quantised) | meaning only | none | 100.0 | 100.0 | 0.947 | 46.5 | 76.9 | 40.8 |
+| Qwen3-Embedding-0.6B (quantised) | hybrid | none | 97.2 | 100.0 | 0.900 | 46.5 | 76.9 | 39.4 |
+
+- **Recall stays at 100% with a cross-encoder, or searching by meaning alone,** on the larger set too. Plain hybrid search without a re-ranker misses two paraphrases (0.83 recall on them), as on the 64.
+- **Stage 3's criterion still cannot be shown.** Searching by meaning alone, both models find all 12 code questions, including the six new ones built on codes that differ by a digit or two (AD-140 and AD-160, CR-140 and CR-160). In ten short documents a code sits in one or two passages, which also carry the words around it.
+- **MRR is lower than on the 64 (0.950 against 0.991 for Qwen3 with bge-reranker-v2-m3), and all of the drop is in the new questions** (`score` with that setting, `results/run-84q-qwen3-local.json`). On the first 64 the gold passage now ranks first for every question (MRR 1.000), because the archived policy no longer outranks the current one. Below first place are the four injected questions, where the comment that repeats the question's words ranks first and the real policy second, and the two that ask what the archived version said, whose passage is placed below the current ones on purpose (fourth and fifth). Both are cases for the answerer, which is told passages are data and which passages are archived; neither can be judged without a real one.
+- **The answers do not move** (46.5% in every row): the remaining errors are the stand-in answerer's.
 
 ## 2026-11-27: Claude Opus 5.5 answering
 
@@ -34,7 +103,7 @@ Scores in percent. The cost is the answerer's, from the token counts each respon
 **The judge, as first built, was wrong on about one sentence in ten, and was fixed before these runs.** The first run (since superseded) rated only 78.3% of sentences supported. Reading the rejected ones showed two faults in the judge, not in the answers. It had 200 tokens, and Haiku 5.5 thinks by default, so some verdicts were cut off before the JSON and an unreadable reply was scored as "no". It also saw only the sentence and the quote, so a quoted fragment could never carry its subject ("must answer within five working days"). With 2,000 tokens, one retry, unreadable replies counted apart, and the question and the quote's place added, the same 92 sentences were judged twice: 88.0% supported both times, with 90 of 92 verdicts the same.
 
 
-## 2026-11-27: local models and pgvector
+## 2026-11-27: local models and pgvector (64 questions)
 
 | | |
 |---|---|
@@ -79,7 +148,7 @@ The two stores search by meaning in the same way but rank by words differently, 
 
 Reproduce: `docker run -d -e POSTGRES_PASSWORD=answers -e POSTGRES_DB=answers -p 127.0.0.1:5432:5432 pgvector/pgvector:0.8.7-pg19-trixie`, then `uv run cited-answers score --store postgres --dsn postgresql://postgres:answers@127.0.0.1:5432/answers`.
 
-## 2026-11-20: the no-model path
+## 2026-11-20: the no-model path (64 questions)
 
 | | |
 |---|---|
@@ -153,9 +222,11 @@ These are behaviours, shown by tests (`uv run pytest`) rather than measured as r
 
 ## Not measured yet
 
+- **A real answerer on the 84-question set,** with the judge removing the sentences it rejects (`--support drop`, the default with a judge) and with it only flagging them (`--support flag`, as in the 64-question runs). The real-model block above is the 64-question set, before the fixes.
+- **PDF questions.** PDFs are read and tested (`tests/test_pdf.py`), but no question in the set is about a PDF.
 - **The other providers' answerers** (Gemini, OpenAI, OpenRouter) need their keys; only Claude Opus 5.5 has answered.
 - **A judge from another provider.** The support judge is a Claude model checking a Claude model's sentences; a judge from another family would show whether that shares blind spots.
 - **More A/A runs** to narrow the gate's noise bands, which rest on one pair.
 - **The provider embedders** (OpenAI, Gemini, OpenRouter) need keys. The local models above stand in for them.
 - **Timings for the local models**, on a machine with nothing else running.
-- **Stage 3's done-criterion** ("a part number the search by meaning missed is now found by words"): no question in this set produces that case, even with real embedding models (above). It needs a question set with codes a model embeds poorly.
+- **Stage 3's done-criterion** ("a part number the search by meaning missed is now found by words"): no question in either set produces that case, even with real embedding models and with codes that differ by a digit or two (above). It needs a larger corpus, where many passages share a code's neighbouring words, or codes a model embeds poorly.

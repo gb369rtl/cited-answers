@@ -62,7 +62,7 @@ def test_missing_document_is_a_404_and_an_empty_question_is_refused(client):
 
 def test_health_and_documents_report_the_same_index(client):
     h = client.get("/healthz").json()
-    assert h["ok"] and h["documents"] == 9 and h["passages"] == 67 and h["uploads"] is False
+    assert h["ok"] and h["documents"] == 10 and h["passages"] == 72 and h["uploads"] is False
     page = client.get("/documents").text
     assert "it-security.md" in page and "--uploads" in page and 'type="file"' not in page
 
@@ -83,7 +83,7 @@ def test_an_uploaded_document_is_indexed_and_answers_questions(corpus, tmp_path)
     r = c.post("/documents", files={"files": ("visitor-policy.md", doc, "text/markdown")}, data={"token": TOKEN}, follow_redirects=False)
     assert r.status_code == 303 and "added=visitor-policy.md" in r.headers["location"]
     assert (corpus / "visitor-policy.md").read_bytes() == doc
-    assert c.get("/healthz").json()["documents"] == 10
+    assert c.get("/healthz").json()["documents"] == 11
     answer = c.get("/api/ask", params={"q": question}).json()
     assert answer["passages_sent"][0]["document"] == "visitor-policy.md"
     assert answer["outcome"] == "answered" and answer["sentences"][0]["document"] == "visitor-policy.md"

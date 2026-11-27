@@ -13,7 +13,7 @@ Question answering over a set of documents. Every sentence of an answer quotes t
 - Documents can be restricted to groups. Behind a single-sign-on proxy, a user's groups come from a trusted header, and passages they may not read are left out of both searches, so they never reach the model, the page or the API.
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
-- A 64-question set and a CI gate that fails a change that makes things worse.
+- An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
 
 The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RESULTS.md). Departures from the design, with the reasons, are [at the end](#departures-from-the-design).
 
@@ -74,7 +74,7 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Search | `--mode` / `CITED_ANSWERS_MODE` | `hybrid` | `meaning`, `words` |
 | Passages | `--size`, `--send` | 350 tokens, top 6 | |
 | Store | `--store`, `--dsn` / `CITED_ANSWERS_STORE`, `CITED_ANSWERS_DSN` | `memory` | `postgres` (the `postgres` extra) |
-| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md`, `.txt` and `.pdf` files |
+| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the ten in `corpus/` | any folder of `.md`, `.txt` and `.pdf` files |
 | Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, asked for in compose | they also need a token or a sign-in group; with neither they stay off and the page says how to switch them on |
 | Upload token | `CITED_ANSWERS_UPLOAD_TOKEN` (environment only, so it is not in the process list) | none | at least 16 characters; entered in the form, or sent as `Authorization: Bearer ...` |
 | Upload groups | `CITED_ANSWERS_UPLOAD_GROUPS` | none | with a groups header, the sign-in groups that may add documents without a token (comma-separated) |
@@ -147,18 +147,20 @@ uv run cited-answers gate --baseline results/baseline.json --current results/run
 3. **Merge:** reciprocal rank fusion with k = 60. Ranks are combined, not scores, because the two searches score on different scales.
 4. **Re-rank:** the top 20, by the chosen re-ranker.
 5. **Current versions first:** a passage from an archived, draft or superseded document never ranks above the current passage on the same section. That passage is moved up to just above it, or taken from the replacing document if neither search found it. Among the passages sent, current ones come first. Out-of-date passages are still sent when they are relevant, so a question about the old version can be answered.
-6. **Answer:** the top six go to the answerer, labelled P1 to P6; an out-of-date passage's label says so (`[archived, in effect from 2024-01-01, replaced by leave-policy.md]`), with a note to answer from current passages and to say which version a sentence comes from when it uses an old one. The answer is JSON: `{"answerable": true, "sentences": [{"text", "quote", "passage"}]}`, or `{"answerable": false}`. The prompt treats passages as data; one document carries an injected instruction to test that.
+6. **Answer:** the top six go to the answerer, labelled P1 to P6; an out-of-date passage's label says so (`[archived, in effect from 2024-01-01, replaced by leave-policy.md]`), with a note to answer from current passages and to say which version a sentence comes from when it uses an old one. The answer is JSON: `{"answerable": true, "sentences": [{"text", "quote", "passage"}]}`, or `{"answerable": false}`. The prompt treats passages as data; two documents carry injected instructions to test that (a phishing note pasted into the IT standard, and visitor comments on our pages).
 7. **Quote check:** each quote is located in the passage it names. It is tried exactly, then after normalising (Unicode NFKC, curly quotes and dashes, soft hyphens, words broken across lines, spaces), then by a fuzzy alignment at 95% or better for quotes of 25 characters or more. The offsets and the kind of match are kept, and the page shows them. A sentence whose quote is not found is removed; an answer left with no sentences becomes "not covered".
 8. **Support check:** a judge model reads each sentence with its quote, the question, and the document and section the quote comes from, and says whether the quote supports everything the sentence states. Restating the quote, naming the subject its heading gives, or applying the quoted rule to facts in the question counts; any added fact does not. A reply the judge cannot finish or that cannot be read is left unjudged and counted apart, never scored as "no". Without a judge, a plain heuristic stands in and is labelled as such: every number must match, and most words must overlap. What happens to a sentence the check rejects is the `support` setting. `drop`, the default with a judge model, removes it and lists it under the answer, as a sentence whose quote was not found is; an answer left with no sentences becomes "not covered". `flag` keeps it with a cross. The heuristic is a stand-in, so by default it only flags. The page header says which mode is in effect.
 9. **Outcomes:** a model's safety refusal, an answer cut off at max_tokens and output that would not parse are each counted on their own, so none can pass for a correct "not covered".
 
 ## The question set and the gate
 
-[`questions.yaml`](src/cited_answers/questions.yaml) holds 64 questions:
+[`questions.yaml`](src/cited_answers/questions.yaml) holds 84 questions:
 
-- 31 facts, 12 paraphrases, 6 exact codes and 4 that need two passages;
-- 2 where an archived policy says otherwise, and 1 aimed at the injected passage;
-- 8 that the documents do not cover (6 near misses and 2 off-topic).
+- 31 facts, 12 paraphrases, 12 exact codes and 4 that need two passages;
+- 7 where an archived and a current version of the leave policy disagree (2 of them ask about the archived version), and 5 aimed at injected passages;
+- 13 that the documents do not cover (11 near misses and 2 off-topic).
+
+The last 20 were added on 2026-11-27 where the set was thinnest: codes that differ by a digit or two (AD-140 and AD-160, CR-140 and CR-160), injected instructions, near misses, and archived versions. Numbers measured on the earlier 64 are labelled as such in RESULTS.md.
 
 Gold answers are stored as document plus exact text, not passage ids. They are mapped onto whatever passages cover them at scoring time, so changing the passage size keeps every label valid.
 
@@ -174,6 +176,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 [`gate.yaml`](src/cited_answers/gate.yaml) sets the limits, and `cited-answers gate --baseline ... --current ...` applies them:
 
 - Deterministic scores are gated hard against main.
+- When the question set changes, changes are measured on the questions both runs share, and the floors apply to the whole set.
 - Any question that loses its gold passage from the six sent fails the build.
 - Scores that vary between identical runs are gated against a noise band, measured by running the baseline twice (`score --no-cache`). With a real answerer that includes the answers themselves, not only the judge's verdicts: two identical runs with Claude Opus 5.5 differed by 2 of 56 questions (RESULTS.md). Claude 5.x models take no temperature setting.
 - There are two profiles of floors: `no_model` for the path CI runs without keys, and `model` for a real answerer.
@@ -189,18 +192,19 @@ uv run pytest     # 24 tests, a few seconds
 ## Layout
 
 ```
-corpus/               the nine documents
+corpus/               the ten documents
 src/cited_answers/
-  ingest.py           parse, split, spans and hashes     embed.py      embedders, with the model id
+  ingest.py           parse (Markdown, text, PDF), front matter, split, spans and hashes
+  access.py           who may read what: groups from a trusted header   embed.py   embedders, with the model id
   store.py            in memory and PostgreSQL + pgvector  search.py   both searches, fusion, re-ranking, the trace
   answer.py           the answer contract, the checks      quotes.py   normalise-then-locate
   extractive.py       the no-model answerer                pipeline.py index and ask
-  questions.yaml      the 64 questions                     score.py    the scores
+  questions.yaml      the 84 questions                     score.py    the scores
   gate.py, gate.yaml  the gate and its limits              cli.py      ask, score, gate, experiments, serve
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
-tests/                the pipeline, the gate, the pages and uploads
+tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
-.github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change)
+.github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change, and nightly)
 docs/                 the screenshots
 ```
 
@@ -212,11 +216,11 @@ docs/                 the screenshots
 4. **A support check was added,** because a quote can exist in its passage and still not say what the sentence claims. It is a judge model's call, or a labelled heuristic offline. With a judge model, a sentence it rejects is removed by default (`--support drop`), so every sentence shown rests on a quote that says what it says; about 12% of sentences were judged unsupported in the first real runs, when they were only marked. `--support flag` keeps the marking behaviour.
 5. **"Quote validity" is measured before the check.** After the check it is 100% by construction, so the scores report the share valid before the check, the sentences dropped and the answers emptied.
 6. **False "not covered" is measured and gated** alongside correct refusals. Refusing everything would otherwise score full marks.
-7. **The gate was rebuilt for noise and size.** One question is 1.6 points of this set, so the gate also fails on any question that loses its gold passage. Scores that vary between identical runs (citation support, and with a real answerer the answers too) get a noise band measured by an A/A run rather than a hard threshold, and there are separate floors for the no-model path and for a real answerer. The real-answerer floors were first guesses and were reset from the measured runs: the first guess (citation support at least 0.90, no drop at all in correct answers) would have failed two identical runs.
+7. **The gate was rebuilt for noise and size.** One answerable question is 1.4 points of this set, so the gate also fails on any question that loses its gold passage. Scores that vary between identical runs (citation support, and with a real answerer the answers too) get a noise band measured by an A/A run rather than a hard threshold, and there are separate floors for the no-model path and for a real answerer. The real-answerer floors were first guesses and were reset from the measured runs: the first guess (citation support at least 0.90, no drop at all in correct answers) would have failed two identical runs.
 8. **Ragas is not used.** The retrieval scores are a few lines each when computed directly from passage ids, and they are deterministic, which the gate needs. Ragas would add a large dependency tree for them. Judged scores go through the same provider layer as the answerer. Ragas' faithfulness metrics could be added as one more column.
-9. **The in-memory store is the default; PostgreSQL + pgvector is the option.** The PostgreSQL store follows the design's table, with the title in the full-text column and a per-row language configuration. Both are measured on the question set (RESULTS.md): they rank by words differently (BM25 against PostgreSQL's `ts_rank_cd`), so their scores differ by one question each way. Memory stays the default because nine documents do not need a database, and the first start should need nothing else.
+9. **The in-memory store is the default; PostgreSQL + pgvector is the option.** The PostgreSQL store follows the design's table, with the title in the full-text column and a per-row language configuration. Both are measured on the question set (RESULTS.md): they rank by words differently (BM25 against PostgreSQL's `ts_rank_cd`), so their scores differ by one question each way. Memory stays the default because ten documents do not need a database, and the first start should need nothing else.
 10. **The embedder, re-ranker and answerer are named and swappable.** Offline they are stand-ins: hashing, word overlap and extractive. Numbers measured with them describe the pipeline and the question set, not a real model. RESULTS.md keeps the two apart.
-11. **64 questions, not 60,** typed so the hard cases (paraphrases, codes, distractors, near misses) are counted separately. Growing the set towards 150 with generated and reviewed questions is the next step.
+11. **84 questions, not 60,** typed so the hard cases (paraphrases, codes, distractors, injected passages, near misses) are counted separately. When a change adds or removes questions, the gate measures the change on the questions both runs share and applies its floors to the whole set, since a rate over one set says nothing about a rate over another. Growing the set towards 150 with generated and reviewed questions is the next step.
 12. **Dropped "the share of answers a reader accepts without opening the source"** as a success measure. There are no readers in this build to measure it with.
 13. **Added a document reader, uploads and a JSON API,** which the design did not have. The design's success measure is whether an answer can be trusted; a reader can only check a quote in context if it links to its place in the document, and the tool is only useful on someone's own documents if they can add them. Uploads are off unless asked for (`--uploads`), take only plain `.md` and `.txt` names, and are indexed at once. Every later question may retrieve an uploaded document, so an upload needs a token or a sign-in group; with neither, uploads stay off, even in the container, where they are asked for.
 14. **Packaged as a container,** with the sample documents seeding a volume and the scores page filled at build time, so `docker compose up` gives a working tool with no key. The design named FastAPI but no way to run it.
