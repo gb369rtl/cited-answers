@@ -187,7 +187,9 @@ def check_support(a: Answer, judge: LLM | None = None, question: str = "", passa
         raise ValueError(f"on_unsupported must be one of {SUPPORT_MODES}, not {on_unsupported!r}")
     for s in a.sentences:
         p = (passages or {}).get(s.passage_id or "")
-        where = f"{p.title} > {p.section.split(' > ', 1)[-1]}" if p else ""
+        # The judge is told what the answerer was told about the passage's place, including an outdated
+        # document's status, so a sentence that reports the status is not rejected for "adding" it.
+        where = f"{p.title} > {p.section.split(' > ', 1)[-1]}{status_tag(p)}" if p else ""
         s.supported = judge_support(s.text, s.quote, judge, question=question, where=where)
     if on_unsupported == "drop":
         a.unsupported = [s for s in a.sentences if s.supported is False]
