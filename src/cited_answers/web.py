@@ -150,7 +150,8 @@ def render_document(text: str, start: int | None, end: int | None) -> str:
 
 def engines_line(settings) -> str:
     answerer = "the extractive stand-in (no model)" if settings.answerer == "extractive" else settings.answerer
-    return f"Answers by {answerer} · search {settings.mode} · embeddings {settings.embedder} · re-rank {settings.rerank}"
+    store = "PostgreSQL + pgvector" if settings.store == "postgres" else "in memory"
+    return f"Answers by {answerer} · search {settings.mode} · embeddings {settings.embedder} · re-rank {settings.rerank} · index {store}"
 
 
 MAX_UPLOAD_BYTES = 2_000_000
