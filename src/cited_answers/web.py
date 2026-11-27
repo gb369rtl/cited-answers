@@ -68,13 +68,13 @@ def answer_page(question: str, reply, store) -> str:
     return "".join(parts)
 
 
-COLUMNS = [("setup", [("mode", "Search"), ("size", "Tokens"), ("rerank", "Re-rank"), ("send", "Sent")]),
+COLUMNS = [("setup", [("embedder", "Embedder"), ("mode", "Search"), ("size", "Tokens"), ("rerank", "Re-rank"), ("send", "Sent")]),
            ("retrieval", [("recall_at_6", "Recall@6"), ("recall_at_20_before_rerank", "Recall@20"), ("mrr", "MRR")]),
            ("answer", [("correct_rate", "Correct"), ("correct_not_covered_rate", "Refused right"), ("false_not_covered_rate", "Refused wrongly"),
                        ("quote_validity_before_check", "Quotes valid"), ("citation_support", "Supported")])]
 
 
-def scores_page(experiments: list[dict[str, Any]]) -> str:
+def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the question set", note: str = "") -> str:
     if not experiments:
         return '<article class="item"><h1>Scores</h1><p>No experiments yet. Run <code>cited-answers experiments</code>.</p></article>'
     limits = limits_for(experiments[0])["scores"]
@@ -108,8 +108,8 @@ def scores_page(experiments: list[dict[str, Any]]) -> str:
         return ""
 
     limit_row = "".join("<td></td>" if g == "setup" else f'<td class="n">{limit_text(k)}</td>' for g, cols in COLUMNS for k, _ in cols)
-    return (f'<article class="wide"><h1>Scores on the question set</h1><p class="dek">{e(str(base.get("questions")))} questions; each score in percent. '
-            f'Arrows compare with the baseline; a cell past its limit is inverted.</p>'
+    return (f'<article class="wide"><h1>{e(title)}</h1><p class="dek">{e(str(base.get("questions")))} questions; each score in percent. '
+            f'Arrows compare with the baseline; a cell past its limit is inverted.{(" " + e(note)) if note else ""}</p>'
             f'<table class="agate scores"><thead><tr><th></th>{head1}</tr><tr><th>Experiment</th>{head2}</tr></thead>'
             f'<tbody>{"".join(rows)}<tr class="limit"><th scope="row">Limit</th>{limit_row}</tr></tbody></table></article>')
 
@@ -150,7 +150,8 @@ def render_document(text: str, start: int | None, end: int | None) -> str:
 
 def engines_line(settings) -> str:
     answerer = "the extractive stand-in (no model)" if settings.answerer == "extractive" else settings.answerer
-    return f"Answers by {answerer} · search {settings.mode} · embeddings {settings.embedder} · re-rank {settings.rerank}"
+    store = "PostgreSQL + pgvector" if settings.store == "postgres" else "in memory"
+    return f"Answers by {answerer} · search {settings.mode} · embeddings {settings.embedder} · re-rank {settings.rerank} · index {store}"
 
 
 MAX_UPLOAD_BYTES = 2_000_000
@@ -283,8 +284,15 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores() -> str:
-        path = results / "experiments.json"
-        data = json.loads(path.read_text(encoding="utf-8"))["experiments"] if path.exists() else []
-        return shell("Scores", scores_page(data), line)
+        def grid(name: str) -> list[dict[str, Any]]:
+            path = results / name
+            return json.loads(path.read_text(encoding="utf-8"))["experiments"] if path.exists() else []
+
+        body = scores_page(grid("experiments.json"), "Scores on the question set: the no-model path")
+        local = grid("experiments-local.json")
+        if local:
+            body += scores_page(local, "With local embedding and re-ranking models",
+                                "The answerer is still the no-model stand-in, so retrieval moves and answers barely do.")
+        return shell("Scores", body, line)
 
     return api

@@ -1,6 +1,56 @@
 # Results
 
-Measured on **2026-11-20**. Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
+Two measurement days. Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
+
+- **2026-11-27, Linux server:** real local embedding and re-ranking models, and PostgreSQL with pgvector, on the question set ([below](#2026-11-27-local-models-and-pgvector)).
+- **2026-11-20, Windows laptop:** the no-model path and its experiment grid ([below](#2026-11-20-the-no-model-path)).
+
+## 2026-11-27: local models and pgvector
+
+| | |
+|---|---|
+| Machine | Cloud server, AMD EPYC 9J14 (8 logical CPUs), 31 GB, no GPU, Linux 7.0.0 (Ubuntu 24.04) |
+| Software | Python 3.14.10, fastembed 0.9.1, onnxruntime 1.32.0, numpy 2.5.5, rapidfuzz 3.14.6, psycopg 3.3.9, pgvector (Python) 0.5.1; the `pgvector/pgvector:0.8.7-pg19-trixie` image |
+| Documents and questions | As below: 9 documents, 67 passages; 64 questions (56 answerable, 8 not covered) |
+| Answerer | Still the extractive stand-in, and the heuristic support check. **No real answering model has run yet.** |
+| Reproduce | `uv sync --extra local --extra postgres`, then `uv run cited-answers experiments --grid local --out results/experiments-local.json` (the models download on first use, about 1.8 GB) |
+
+### Real embedding and re-ranking models
+
+Scores in percent, except MRR.
+
+| Embedder | Search | Re-ranker | Recall@6 | Recall@20 before re-rank | MRR | Correct | Refused right | Refused wrongly |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| hashing stand-in | hybrid | word overlap | 92.9 | 98.2 | 0.868 | 42.9 | 100.0 | 42.9 |
+| BAAI/bge-small-en-v1.5 | hybrid | ms-marco-MiniLM-L-6-v2 | **100.0** | 100.0 | 0.964 | 46.4 | 100.0 | 42.9 |
+| BAAI/bge-small-en-v1.5 | meaning only | none | 100.0 | 100.0 | 0.914 | 42.9 | 100.0 | 46.4 |
+| BAAI/bge-small-en-v1.5 | hybrid | none | 98.2 | 100.0 | 0.906 | 42.9 | 100.0 | 42.9 |
+| Qwen3-Embedding-0.6B (quantised) | hybrid | bge-reranker-v2-m3 (int8) | **100.0** | 100.0 | **0.991** | 46.4 | 100.0 | 42.9 |
+| Qwen3-Embedding-0.6B (quantised) | meaning only | none | 100.0 | 100.0 | 0.973 | 46.4 | 100.0 | 44.6 |
+| Qwen3-Embedding-0.6B (quantised) | hybrid | none | 98.2 | 100.0 | 0.923 | 46.4 | 100.0 | 42.9 |
+
+**What this shows:**
+- **A real embedder closes the retrieval gap.** Recall@6 goes from 92.9% to 100%: every answerable question's gold passage is among the six sent. The paraphrase questions, where the word-matching stand-in reached 0.75 recall, reach 1.00 with either model searching by meaning alone or with a cross-encoder, and 0.92 in plain hybrid search.
+- **A cross-encoder puts the right passage first.** MRR rises from 0.906 to 0.964 (bge-small, adding MiniLM) and from 0.923 to 0.991 (Qwen3, adding bge-reranker-v2-m3).
+- **The answers barely move: 42.9% to 46.4% correct.** With retrieval at 100%, the remaining errors all belong to the extractive stand-in answerer, which cannot paraphrase or combine two passages (paraphrases: 2 of 12 correct; questions needing two passages: 0 of 4, with every model). The next number that matters is a real answerer's, and that needs a key.
+- **Stage 3's criterion still cannot be shown on this set.** It asks for a part number that search by meaning misses and search by words finds. Both real models, searching by meaning alone, found all six exact-code questions, so this question set contains no such case.
+- The stand-in baseline reproduces the 2026-11-20 Windows numbers exactly on Linux.
+- Timings are not reported for this run: six other jobs were sharing the machine while it ran.
+
+### PostgreSQL with pgvector
+
+The no-model path (hashing embedder, hybrid search, word-overlap re-rank, extractive answerer) on the question set, with each store:
+
+| Store | Recall@6 | Recall@20 before re-rank | MRR | Correct | Refused right | Refused wrongly | Quotes valid |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| In memory (BM25 for words) | 92.9 | 98.2 | 0.868 | 42.9 | 100.0 | 42.9 | 100 |
+| PostgreSQL + pgvector (HNSW for meaning, full-text `ts_rank_cd` for words) | 94.6 | 98.2 | 0.884 | 44.6 | 100.0 | 44.6 | 100 |
+
+The two stores search by meaning in the same way but rank by words differently, so their numbers differ slightly: one question (q23, a paraphrase) moved from answered to "not covered", and one (q01, a fact) from a wrong answer to a right one. The same pages, uploads and API work on both (tested in the container: `docker compose -f compose.yaml -f compose.postgres.yaml up`).
+
+Reproduce: `docker run -d -e POSTGRES_PASSWORD=answers -e POSTGRES_DB=answers -p 127.0.0.1:5432:5432 pgvector/pgvector:0.8.7-pg19-trixie`, then `uv run cited-answers score --store postgres --dsn postgresql://postgres:answers@127.0.0.1:5432/answers`.
+
+## 2026-11-20: the no-model path
 
 | | |
 |---|---|
@@ -13,7 +63,7 @@ Measured on **2026-11-20**. Nothing here is estimated. Everything that has not b
 
 **What these numbers are.** They measure the pipeline, the question set and the gate on a path that needs no model. They are not the quality of a real embedder or a real answerer. The hashing embedder matches words and word pieces, not meaning. The extractive answerer cannot paraphrase or combine passages, and its quotes are exact by construction.
 
-## The experiment grid
+### The experiment grid
 
 Scores in percent, except MRR. "Refused right" is the share of the 8 uncovered questions answered "not covered". "Refused wrongly" is the share of the 56 answerable ones answered that way.
 
@@ -46,7 +96,7 @@ The baseline's correct-answer rate is 42.9% (24 of 56), with a 95% Wilson interv
 - **Re-ranking by word overlap lifts MRR** from 0.848 to 0.868 and leaves recall unchanged.
 - **Meaning-only search scores slightly above hybrid** with the hashing stand-in (94.6 against 92.9 recall@6). That is because the stand-in is itself a word matcher. This says nothing about a real embedding model.
 
-## By question type (baseline)
+### By question type (baseline)
 
 | Type | Questions | Recall@6 | Correct | Answered "not covered" |
 |---|---:|---:|---:|---:|
@@ -63,7 +113,7 @@ The baseline's correct-answer rate is 42.9% (24 of 56), with a 95% Wilson interv
 - **Questions needing two passages** cannot be answered by a one-sentence extractive answerer at all.
 - **The archived-policy questions** were never answered correctly. In one of the two, the stand-in quoted the archived figure, which is exactly the trap they were written to set.
 
-## The quote check and the gate (tested, not a rate)
+### The quote check and the gate (tested, not a rate)
 
 These are behaviours, shown by tests (`uv run pytest`) rather than measured as rates:
 
@@ -74,9 +124,7 @@ These are behaviours, shown by tests (`uv run pytest`) rather than measured as r
 
 ## Not measured yet
 
-- **Any real model.** The answerer (Claude Opus 5.5 by default, or a Gemini, OpenAI or OpenRouter model), the judge (Claude Haiku 5.5), and the embedders (OpenAI, Gemini, OpenRouter) all need keys. Until then there is no correct-answer rate, citation support or pre-check quote validity for a real model.
-- **Local embedding and re-ranking models** (fastembed over onnxruntime): their model files have not been downloaded.
-- **PostgreSQL with pgvector:** the store is written, but the pgvector image has not been pulled, so it has not run.
-- **Stage 3's done-criterion** ("a part number the search by meaning missed is now found by words") needs a real embedder. The hashing stand-in matches codes by their characters, so it does not miss them.
-- **Re-ranking cost with a cross-encoder** (design stage 7): only the no-model re-ranker has been timed.
-- **The judge's noise band:** an A/A run with a judge model sets `citation_support`'s noise, so the 0.03 in `gate.yaml` is a placeholder until then.
+- **Any real answering or judging model.** The answerer (Claude Opus 5.5 by default, or a Gemini, OpenAI or OpenRouter model) and the judge (Claude Haiku 5.5) need keys. Until then there is no correct-answer rate, citation support or pre-check quote validity for a real model, and the 2026-11-27 grid shows that this is now the number that matters.
+- **The provider embedders** (OpenAI, Gemini, OpenRouter) need keys. The local models above stand in for them.
+- **Timings for the local models**, on a machine with nothing else running.
+- **Stage 3's done-criterion** ("a part number the search by meaning missed is now found by words"): no question in this set produces that case, even with real embedding models (above). It needs a question set with codes a model embeds poorly.

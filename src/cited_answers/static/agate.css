@@ -13,8 +13,8 @@
 body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/24px var(--franklin); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 a { color: var(--ink); }
-.mast { display: flex; gap: 24px; padding: 10px 24px; border-bottom: 3px double var(--rule); font: 600 14px var(--agate); letter-spacing: .02em; }
-.mast a { text-decoration: none; }
+.mast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; padding: 10px 24px; border-bottom: 3px double var(--rule); font: 600 14px var(--agate); letter-spacing: .02em; }
+.mast a { text-decoration: none; white-space: nowrap; }
 .ask { max-width: 40rem; margin: 24px auto 8px; padding: 0 16px; display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; }
 .ask label { grid-column: 1 / -1; font: 600 13px var(--agate); color: var(--ink-2); }
 .ask input { font: 500 18px var(--franklin); padding: 8px 10px; border: 1px solid var(--ink); border-radius: 0; }
@@ -61,4 +61,8 @@ form.upload { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--r
 form.upload label { font: 600 13px var(--agate); text-transform: none; }
 form.upload button { justify-self: start; }
 .hint { font: 13px/19px var(--agate); color: var(--ink-2); margin: 4px 0 0; }
-code { font: 13px ui-monospace, "SFMono-Regular", Menlo, monospace; }
+code { font: .86em/1 ui-monospace, "SFMono-Regular", Menlo, monospace; }
+@media (max-width: 640px) {
+  .mast { padding: 10px 16px; gap: 4px 18px; }
+  .mast .engines { flex-basis: 100%; margin: 0; }
+}
