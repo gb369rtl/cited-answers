@@ -6,9 +6,12 @@ scored against the same labels.
 
 Retrieval (deterministic): recall@6 (share of a question's gold texts found in the six
 passages sent), recall@20 before re-ranking, MRR of the first gold passage.
-Answers: correct (every key fact stated, in sentences that survived the quote check),
-quote validity before the check, sentences dropped and answers emptied by it, citation
-support (judge or heuristic), correct "not covered" on unanswerable questions and false
+Answers count what the reader is shown: correct (every key fact stated, in sentences that
+survived the quote check and, in drop mode, the support check), quote validity before the
+check, sentences dropped and answers emptied by each check, citation support (judge or
+heuristic, over every sentence that passed the quote check, so before the support check
+removes any), unsupported sentences still shown (flag mode), correct "not covered" on
+unanswerable questions and false
 "not covered" on answerable ones (so refusing everything cannot pass), and the model's own
 refusals, cut-offs and parse errors, counted apart.
 """
@@ -85,7 +88,9 @@ def score_one(q: Question, reply: Reply, spans: list[tuple[str, int, int]], stor
     row: dict[str, Any] = {"id": q.id, "type": q.type, "answerable": q.answerable, "outcome": a.outcome,
                            "sentences": [{"text": s.text, "quote": s.quote, "passage": s.passage_id, "match": s.located.how,
                                           "supported": s.supported} for s in a.sentences],
-                           "dropped": len(a.dropped), "emptied": a.emptied, "seconds": round(reply.seconds, 3), "cost_usd": a.cost_usd}
+                           "dropped": len(a.dropped), "emptied": a.emptied, "emptied_by": a.emptied_by or None,
+                           "unsupported": [{"text": s.text, "quote": s.quote, "passage": s.passage_id} for s in a.unsupported],
+                           "seconds": round(reply.seconds, 3), "cost_usd": a.cost_usd}
     if spans:
         found6 = [any(covers(store, pid, sp) for pid in t.sent) for sp in spans]
         found20 = [any(covers(store, pid, sp) for pid in t.fused[:20]) for sp in spans]
@@ -102,9 +107,11 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ans = [r for r in rows if r["answerable"]]
     un = [r for r in rows if not r["answerable"]]
     with_gold = [r for r in rows if "recall6" in r]
-    sentences = [s for r in rows for s in r["sentences"]]
-    proposed = len(sentences) + sum(r["dropped"] for r in rows)
+    sentences = [s for r in rows for s in r["sentences"]]  # shown to the reader
+    removed_unsupported = sum(len(r.get("unsupported", [])) for r in rows)  # passed the quote check, failed support
+    proposed = len(sentences) + removed_unsupported + sum(r["dropped"] for r in rows)
     judged = [s for s in sentences if s["supported"] is not None]
+    supported = sum(s["supported"] for s in judged)
     correct = sum(r["correct"] for r in ans)
     refused_un = sum(r["outcome"] == "not_covered" for r in un)
     refused_ans = sum(r["outcome"] == "not_covered" for r in ans)
@@ -114,9 +121,13 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "recall_at_20_before_rerank": round(statistics.mean(r["recall20"] for r in with_gold), 4) if with_gold else None,
         "mrr": round(statistics.mean(r["rr"] for r in with_gold), 4) if with_gold else None,
         "correct_answers": correct, "correct_rate": round(correct / len(ans), 4) if ans else None, "correct_ci95": wilson(correct, len(ans)),
-        "quote_validity_before_check": round(len(sentences) / proposed, 4) if proposed else None,
-        "sentences_dropped": sum(r["dropped"] for r in rows), "answers_emptied_by_check": sum(r["emptied"] for r in rows),
-        "citation_support": round(sum(s["supported"] for s in judged) / len(judged), 4) if judged else None,
+        "quote_validity_before_check": round((len(sentences) + removed_unsupported) / proposed, 4) if proposed else None,
+        "sentences_dropped": sum(r["dropped"] for r in rows),
+        "answers_emptied_by_check": sum(bool(r["emptied"]) and (r.get("emptied_by") or "quote") == "quote" for r in rows),
+        "citation_support": round(supported / (len(judged) + removed_unsupported), 4) if judged or removed_unsupported else None,
+        "sentences_removed_unsupported": removed_unsupported,
+        "answers_emptied_by_support": sum(r.get("emptied_by") == "support" for r in rows),
+        "unsupported_shown": sum(s["supported"] is False for s in sentences),
         "unjudged_sentences": len(sentences) - len(judged),
         "correct_not_covered": refused_un, "correct_not_covered_rate": round(refused_un / len(un), 4) if un else None,
         "false_not_covered": refused_ans, "false_not_covered_rate": round(refused_ans / len(ans), 4) if ans else None,

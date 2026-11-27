@@ -163,3 +163,79 @@ def test_model_profile_takes_noise_as_noise_and_fails_a_real_drop():
     assert not ok and "noise band" in report
     lost = {**base, "rows": [{"id": "q1", "gold_in_6": False}]}
     assert not compare(base, lost)[0]
+
+
+# ---- what happens to a sentence the support judge rejects: drop (the default with a judge model) or flag ----
+
+def _two_sentence_answer():
+    from cited_answers.ingest import Passage
+
+    p = Passage("leave-policy.md:0", "leave-policy.md", "Leave policy", "Leave policy > Annual leave > Entitlement",
+                "Full-time employees receive 27 days of paid annual leave per leave year. After five years of continuous "
+                "service the entitlement rises to 29 days.", 0, 0)
+    reply = json.dumps({"answerable": True, "sentences": [
+        {"text": "Full-time staff get 27 days of paid leave.", "quote": "Full-time employees receive 27 days of paid annual leave", "passage": "P1"},
+        {"text": "Leave rises to 29 days after five years, and to 31 after ten.", "quote": "After five years of continuous service the entitlement rises to 29 days", "passage": "P1"}]})
+    return p, reply
+
+
+def test_settings_drop_unsupported_sentences_by_default_only_with_a_judge_model():
+    assert Settings().support_mode == "flag"  # the heuristic is a stand-in, so it only flags
+    assert Settings(judge="anthropic:claude-haiku-5-5").support_mode == "drop"
+    assert Settings(judge="anthropic:claude-haiku-5-5", support="flag").support_mode == "flag"
+    assert Settings(judge="anthropic:claude-haiku-5-5").public()["support"] == "drop"
+    with pytest.raises(ValueError):
+        Settings(support="hide")
+
+
+def test_drop_removes_a_rejected_sentence_and_lists_it():
+    from cited_answers.answer import check_support
+
+    p, reply = _two_sentence_answer()
+    judge = ScriptedLLM([Turn('{"supported": true}'), Turn('{"supported": false}')])
+    a = check_support(answer("How much leave?", [p], ScriptedLLM([Turn(reply)])), judge, "How much leave?", {p.id: p}, on_unsupported="drop")
+    assert a.outcome == "answered" and [s.text for s in a.sentences] == ["Full-time staff get 27 days of paid leave."]
+    assert len(a.unsupported) == 1 and a.unsupported[0].supported is False and not a.emptied
+
+
+def test_drop_turns_an_answer_with_no_supported_sentence_into_not_covered():
+    from cited_answers.answer import check_support
+
+    p, reply = _two_sentence_answer()
+    judge = ScriptedLLM([Turn('{"supported": false}'), Turn('{"supported": false}')])
+    a = check_support(answer("How much leave?", [p], ScriptedLLM([Turn(reply)])), judge, "How much leave?", {p.id: p}, on_unsupported="drop")
+    assert a.outcome == "not_covered" and a.sentences == [] and len(a.unsupported) == 2
+    assert a.emptied and a.emptied_by == "support"
+
+
+def test_flag_keeps_a_rejected_sentence_and_marks_it():
+    from cited_answers.answer import check_support
+
+    p, reply = _two_sentence_answer()
+    judge = ScriptedLLM([Turn('{"supported": true}'), Turn('{"supported": false}')])
+    a = check_support(answer("How much leave?", [p], ScriptedLLM([Turn(reply)])), judge, "How much leave?", {p.id: p}, on_unsupported="flag")
+    assert a.outcome == "answered" and [s.supported for s in a.sentences] == [True, False] and a.unsupported == []
+
+
+def test_scores_count_what_the_reader_sees_in_both_modes():
+    """Correct answers and refusals count the sentences shown; support and quote validity are measured before the drop."""
+    from cited_answers.pipeline import Reply
+    from cited_answers.score import Question, aggregate, score_one
+    from cited_answers.search import Trace
+
+    p, reply = _two_sentence_answer()
+    q = Question("x1", "fact", "Do long-serving staff get more leave?", key=["29"])
+    rows = {}
+    for mode in ("drop", "flag"):
+        from cited_answers.answer import check_support
+
+        judge = ScriptedLLM([Turn('{"supported": true}'), Turn('{"supported": false}')])
+        a = check_support(answer(q.question, [p], ScriptedLLM([Turn(reply)])), judge, q.question, {p.id: p}, on_unsupported=mode)
+        rows[mode] = score_one(q, Reply(q.question, Trace(), [p], a, 0.0), [], None)
+    assert rows["flag"]["correct"] is True  # the 29-day sentence is shown, flagged
+    assert rows["drop"]["correct"] is False and len(rows["drop"]["unsupported"]) == 1  # it was removed, so it does not count
+    drop, flag = aggregate([rows["drop"]]), aggregate([rows["flag"]])
+    assert drop["citation_support"] == flag["citation_support"] == 0.5
+    assert drop["quote_validity_before_check"] == flag["quote_validity_before_check"] == 1.0
+    assert drop["sentences_removed_unsupported"] == 1 and drop["unsupported_shown"] == 0
+    assert flag["sentences_removed_unsupported"] == 0 and flag["unsupported_shown"] == 1

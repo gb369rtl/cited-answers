@@ -51,11 +51,11 @@ class Reply:
 
 
 def ask(question: str, store: Store, embedder: Embedder, reranker: Reranker, llm: LLM, settings: SearchSettings | None = None,
-        judge: LLM | None = None, support: bool = True) -> Reply:
+        judge: LLM | None = None, support: bool = True, on_unsupported: str = "flag") -> Reply:
     t0 = time.perf_counter()
     trace = search(question, store, embedder, reranker, settings)
     passages = [store.passage(pid) for pid in trace.sent]
     a = answer(question, passages, llm)
     if support:
-        check_support(a, judge, question, {p.id: p for p in passages})
+        check_support(a, judge, question, {p.id: p for p in passages}, on_unsupported)
     return Reply(question, trace, passages, a, time.perf_counter() - t0)

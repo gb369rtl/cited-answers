@@ -116,3 +116,37 @@ def test_results_never_carry_the_database_password():
     s = Settings(store="postgres", dsn="postgresql://postgres:s3cret@db:5432/answers")
     assert s.public()["dsn"] == "postgresql://postgres:***@db:5432/answers"
     assert Settings().public()["dsn"] == ""
+
+
+def _with_judge(monkeypatch, verdicts, support=""):
+    """The app with a scripted support judge (no key): `verdicts` answers each sentence in turn."""
+    import cited_answers.cli as cli
+    from cited_answers.llm import ScriptedLLM, Turn
+
+    real = cli.build
+
+    def build(s, corpus=CORPUS):
+        from dataclasses import replace
+
+        store, embedder, reranker, llm, _, report = real(replace(s, judge=None), corpus)
+        return store, embedder, reranker, llm, ScriptedLLM(lambda r: Turn(f'{{"supported": {verdicts(r)}}}')), report
+
+    monkeypatch.setattr(cli, "build", build)
+    return Settings(judge="scripted:judge", support=support)
+
+
+def test_a_sentence_the_judge_rejects_is_removed_and_listed(monkeypatch, tmp_path):
+    c = TestClient(app(_with_judge(monkeypatch, lambda r: "false"), tmp_path))
+    page = c.get("/", params={"q": "How long must passwords be?"}).text
+    assert "The documents do not cover this." in page and "14 characters" not in page.split("Nearest passages")[0]
+    assert "none of its quotes say what its sentences claim" in page
+    d = c.get("/api/ask", params={"q": "How long must passwords be?"}).json()
+    assert d["outcome"] == "not_covered" and d["sentences"] == [] and d["removed"] == {"quote_not_found": 0, "not_supported": 1}
+    assert d["support_mode"] == "drop" and "unsupported sentences removed" in c.get("/healthz").json()["engines"]
+
+
+def test_flag_mode_shows_a_rejected_sentence_with_its_mark(monkeypatch, tmp_path):
+    c = TestClient(app(_with_judge(monkeypatch, lambda r: "false", support="flag"), tmp_path))
+    page = c.get("/", params={"q": "How long must passwords be?"}).text
+    assert "14 characters" in page and "does not support the sentence" in page
+    assert "unsupported sentences flagged" in page

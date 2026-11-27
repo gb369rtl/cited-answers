@@ -8,7 +8,7 @@ Question answering over a set of documents. Every sentence of an answer quotes t
 - Search by meaning and by words, merged by rank (reciprocal rank fusion), then re-ranked; the top six passages go to the answerer.
 - An answer contract: sentences, each with a quote and a passage, or "not covered".
 - A quote check in code: exact, then after normalising quotes, dashes, hyphenation and spaces, then a strict fuzzy match. A sentence whose quote is not found is removed.
-- A support check: the quote must say what the sentence says.
+- A support check: the quote must say what the sentence says. With a judge model, a sentence it rejects is removed, like one whose quote was not found; the heuristic stand-in only marks it.
 - Each quote links to its document with the quoted words marked, so a reader can check it in context.
 - Add your own Markdown or text documents from the browser, or point it at a folder.
 - A 64-question set and a CI gate that fails a change that makes things worse.
@@ -58,6 +58,7 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 |---|---|---|---|
 | Answerer | `--answerer` / `CITED_ANSWERS_ANSWERER` | `extractive` (no model) | `anthropic:claude-opus-5-5` (the intended default once a key is set), or any `provider:model` of Anthropic, OpenAI, Gemini or OpenRouter |
 | Support judge | `--judge` / `CITED_ANSWERS_JUDGE` | the labelled heuristic | `anthropic:claude-haiku-5-5`, or any `provider:model` |
+| Unsupported sentences | `--support` / `CITED_ANSWERS_SUPPORT` | `drop` with a judge model, `flag` with the heuristic | `drop`: removed and listed, and an answer left empty becomes "not covered"; `flag`: shown with a cross |
 | Embedder | `--embedder` / `CITED_ANSWERS_EMBEDDER` | `hashing` (no model) | `local:BAAI/bge-small-en-v1.5`, `local:Qwen/Qwen3-Embedding-0.6B-Q` (the `local` extra), `openai:MODEL`, `gemini:MODEL`, `openrouter:MODEL` |
 | Re-ranker | `--rerank` / `CITED_ANSWERS_RERANK` | `overlap` | `none`, `local:Xenova/ms-marco-MiniLM-L-6-v2`, `local:BAAI/bge-reranker-v2-m3-int8` |
 | Search | `--mode` / `CITED_ANSWERS_MODE` | `hybrid` | `meaning`, `words` |
@@ -99,7 +100,7 @@ uv run cited-answers gate --baseline results/baseline.json --current results/run
 4. **Re-rank:** the top 20, by the chosen re-ranker.
 5. **Answer:** the top six go to the answerer, labelled P1 to P6. The answer is JSON: `{"answerable": true, "sentences": [{"text", "quote", "passage"}]}`, or `{"answerable": false}`. The prompt treats passages as data; one document carries an injected instruction to test that.
 6. **Quote check:** each quote is located in the passage it names. It is tried exactly, then after normalising (Unicode NFKC, curly quotes and dashes, soft hyphens, words broken across lines, spaces), then by a fuzzy alignment at 95% or better for quotes of 25 characters or more. The offsets and the kind of match are kept, and the page shows them. A sentence whose quote is not found is removed; an answer left with no sentences becomes "not covered".
-7. **Support check:** a judge model reads each sentence with its quote, the question, and the document and section the quote comes from, and says whether the quote supports everything the sentence states. Restating the quote, naming the subject its heading gives, or applying the quoted rule to facts in the question counts; any added fact does not. A reply the judge cannot finish or that cannot be read is left unjudged and counted apart, never scored as "no". Without a judge, a plain heuristic stands in and is labelled as such: every number must match, and most words must overlap.
+7. **Support check:** a judge model reads each sentence with its quote, the question, and the document and section the quote comes from, and says whether the quote supports everything the sentence states. Restating the quote, naming the subject its heading gives, or applying the quoted rule to facts in the question counts; any added fact does not. A reply the judge cannot finish or that cannot be read is left unjudged and counted apart, never scored as "no". Without a judge, a plain heuristic stands in and is labelled as such: every number must match, and most words must overlap. What happens to a sentence the check rejects is the `support` setting. `drop`, the default with a judge model, removes it and lists it under the answer, as a sentence whose quote was not found is; an answer left with no sentences becomes "not covered". `flag` keeps it with a cross. The heuristic is a stand-in, so by default it only flags. The page header says which mode is in effect.
 8. **Outcomes:** a model's safety refusal, an answer cut off at max_tokens and output that would not parse are each counted on their own, so none can pass for a correct "not covered".
 
 ## The question set and the gate
@@ -115,7 +116,7 @@ Gold answers are stored as document plus exact text, not passage ids. They are m
 The scores:
 
 - **Retrieval:** recall at 6, recall at 20 before re-ranking, MRR.
-- **Answers:** correct answers (every key fact stated, in sentences that survived the check); quote validity before the check, with the sentences dropped and answers emptied by it; citation support.
+- **Answers:** correct answers, counted on what the reader is shown (every key fact stated, in sentences that survived both checks); quote validity before the check, with the sentences dropped and answers emptied by it; citation support, over every sentence whose quote was found, so before the support check removes any; the sentences that check removed, the answers it emptied, and the unsupported sentences still shown (in `flag` mode).
 - **"Not covered":** correct on the uncovered questions, and false on the answerable ones. A system that refuses everything cannot pass.
 - **The model's own endings:** refusals, cut-offs and parse errors, counted on their own.
 
@@ -159,7 +160,7 @@ docs/                 the screenshots
 1. **Python 3.14, not 3.15,** so the optional local embedding and re-ranking models (onnxruntime) can install; onnxruntime has no 3.15 wheels yet.
 2. **Gold labels are (document, exact text), not passage ids.** The design's flagship experiment, changing the passage size, would otherwise invalidate its own labels.
 3. **The quote check normalises first and may match fuzzily, with a high bar.** Exact comparison fails on real documents over curly quotes and broken lines. How each quote matched is recorded and shown.
-4. **A support check was added,** because a quote can exist in its passage and still not say what the sentence claims. It is a judge model's call, or a labelled heuristic offline.
+4. **A support check was added,** because a quote can exist in its passage and still not say what the sentence claims. It is a judge model's call, or a labelled heuristic offline. With a judge model, a sentence it rejects is removed by default (`--support drop`), so every sentence shown rests on a quote that says what it says; about 12% of sentences were judged unsupported in the first real runs, when they were only marked. `--support flag` keeps the marking behaviour.
 5. **"Quote validity" is measured before the check.** After the check it is 100% by construction, so the scores report the share valid before the check, the sentences dropped and the answers emptied.
 6. **False "not covered" is measured and gated** alongside correct refusals. Refusing everything would otherwise score full marks.
 7. **The gate was rebuilt for noise and size.** One question is 1.6 points of this set, so the gate also fails on any question that loses its gold passage. Scores that vary between identical runs (citation support, and with a real answerer the answers too) get a noise band measured by an A/A run rather than a hard threshold, and there are separate floors for the no-model path and for a real answerer. The real-answerer floors were first guesses and were reset from the measured runs: the first guess (citation support at least 0.90, no drop at all in correct answers) would have failed two identical runs.
