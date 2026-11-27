@@ -278,3 +278,15 @@ def test_when_the_question_set_grows_the_gate_compares_the_questions_both_runs_s
     broken["summary"] = aggregate(broken["rows"])
     ok, report = compare(main, broken)
     assert not ok and "q22" in report
+
+
+def test_the_judge_is_told_an_outdated_passages_status_as_the_answerer_was():
+    from cited_answers.answer import Answer, Sentence, check_support, status_tag
+    from cited_answers.quotes import Located
+
+    archived = next(p for d in read_documents(CORPUS)[0] if d.meta.outdated for p in split(d))
+    assert status_tag(archived)
+    judge = ScriptedLLM([Turn('{"supported": true}')])
+    a = Answer("answered", [Sentence("Under the archived policy it was 25 days.", archived.text[:40], "P1", archived.id, Located(True, "exact"))])
+    check_support(a, judge, "How much leave did the 2024 policy give?", {archived.id: archived}, on_unsupported="drop")
+    assert status_tag(archived).strip() in judge.requests[0].messages[0].text
