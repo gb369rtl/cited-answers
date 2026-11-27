@@ -2,44 +2,94 @@
 
 Question answering over a set of documents. Every sentence of an answer quotes the passage it rests on, and code checks that each quote is really there and supports the sentence. The system says so plainly when the documents do not cover a question. The quality of the search is measured on every change, never assumed.
 
+![An answer: one sentence, its quote from the desk manual, how the quote matched, and a link to the quote in the document](docs/answer.png)
+
 - Documents split at headings, each passage keeping its title, section path and exact place in its document.
 - Search by meaning and by words, merged by rank (reciprocal rank fusion), then re-ranked; the top six passages go to the answerer.
 - An answer contract: sentences, each with a quote and a passage, or "not covered".
 - A quote check in code: exact, then after normalising quotes, dashes, hyphenation and spaces, then a strict fuzzy match. A sentence whose quote is not found is removed.
 - A support check: the quote must say what the sentence says.
+- Each quote links to its document with the quoted words marked, so a reader can check it in context.
+- Add your own Markdown or text documents from the browser, or point it at a folder.
 - A 64-question set and a CI gate that fails a change that makes things worse.
 
 The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RESULTS.md). Departures from the design, with the reasons, are [at the end](#departures-from-the-design).
 
-## Try it offline
+## Quick start
 
-Needs [uv](https://docs.astral.sh/uv/) (it installs Python 3.14 for you). No key and no network: by default it uses the no-model path.
+**With Docker** (nothing else to install, no key needed):
 
-- **Embedder:** hashing, which finds shared words and word pieces, not meaning.
-- **Re-ranker:** word overlap.
-- **Answerer:** extractive. It answers with the passage sentence that best covers the question.
+```sh
+docker compose up --build
+```
+
+Open http://127.0.0.1:8060/. Ask one of the example questions, follow a quote into its document, and add your own documents on the Documents page. With no key set, the answers come from the no-model stand-in: an extractive answerer that quotes the passage sentence best covering the question. The page header always says which answerer, search, embedder and store are in use.
+
+**With uv** (it installs Python 3.14 for you):
 
 ```sh
 uv sync
+uv run cited-answers serve                                  # http://127.0.0.1:8060/
+uv run cited-answers serve --corpus ~/my-docs --uploads     # your own folder, and uploads on
 uv run cited-answers ask "How long must passwords be?"
 uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # not covered
-uv run cited-answers score --out results/run.json      # the whole question set
-uv run cited-answers experiments                       # the experiment grid, to results/experiments.json
-uv run cited-answers serve                             # http://127.0.0.1:8060 : the answer page and the scores page
 ```
 
-## With real models
+<img src="docs/home-phone.png" alt="The home page on a phone: the question box, example questions and the documents" width="260" align="right">
+
+**Pages and API:**
+
+| Route | What it is |
+|---|---|
+| `/` | Ask a question; with none, the example questions and the documents |
+| `/documents` | The documents and their passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once |
+| `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands) |
+| `/scores` | The experiment grid as an agate table |
+| `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
+| `/healthz` | Document and passage counts, the engines in use, whether uploads are on |
+
+<br clear="right">
+
+## Configuration
+
+Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (which is how compose passes them in). Keys are read only from the environment; [`.env.example`](.env.example) lists every name.
+
+| Setting | Flag / variable | Default | Options |
+|---|---|---|---|
+| Answerer | `--answerer` / `CITED_ANSWERS_ANSWERER` | `extractive` (no model) | `anthropic:claude-opus-5-5` (the intended default once a key is set), or any `provider:model` of Anthropic, OpenAI, Gemini or OpenRouter |
+| Support judge | `--judge` / `CITED_ANSWERS_JUDGE` | the labelled heuristic | `anthropic:claude-haiku-5-5`, or any `provider:model` |
+| Embedder | `--embedder` / `CITED_ANSWERS_EMBEDDER` | `hashing` (no model) | `local:BAAI/bge-small-en-v1.5`, `local:Qwen/Qwen3-Embedding-0.6B-Q` (the `local` extra), `openai:MODEL`, `gemini:MODEL`, `openrouter:MODEL` |
+| Re-ranker | `--rerank` / `CITED_ANSWERS_RERANK` | `overlap` | `none`, `local:Xenova/ms-marco-MiniLM-L-6-v2`, `local:BAAI/bge-reranker-v2-m3-int8` |
+| Search | `--mode` / `CITED_ANSWERS_MODE` | `hybrid` | `meaning`, `words` |
+| Passages | `--size`, `--send` | 350 tokens, top 6 | |
+| Store | `--store`, `--dsn` / `CITED_ANSWERS_STORE`, `CITED_ANSWERS_DSN` | `memory` | `postgres` (the `postgres` extra) |
+| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md` and `.txt` files |
+| Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, on in compose | |
+| Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | none | |
+
+For example, with a key in your shell:
 
 ```sh
+export ANTHROPIC_API_KEY=...
+CITED_ANSWERS_ANSWERER=anthropic:claude-opus-5-5 CITED_ANSWERS_JUDGE=anthropic:claude-haiku-5-5 docker compose up --build
 uv run cited-answers score --embedder openai:text-embedding-3-small --answerer anthropic:claude-opus-5-5 --judge anthropic:claude-haiku-5-5
 ```
 
-- `--embedder` takes `hashing`, `openai:MODEL`, `gemini:MODEL`, `openrouter:MODEL` (all at 1,024 dimensions), or `local:MODEL` (fastembed over onnxruntime; `uv sync --extra local` once it is added). Anthropic has no embedding API, so the four-provider choice applies to the answerer and the judge.
-- `--answerer` and `--judge` take any `provider:model` of Anthropic, OpenAI, Gemini or OpenRouter.
-- `--rerank` takes `none`, `overlap`, or `local:MODEL` for a cross-encoder such as `BAAI/bge-reranker-base`.
-- `--store postgres --dsn ...` uses PostgreSQL with pgvector in place of the in-memory store.
-- Keys come from the environment.
+- **Local embedding models:** `uv sync --extra local` (or `CITED_ANSWERS_EXTRAS="postgres local"` for the image). They download on first use into `models/`.
+- **PostgreSQL with pgvector:** `docker compose -f compose.yaml -f compose.postgres.yaml up --build` adds the database and points the app at it. Without Docker: `uv sync --extra postgres` and `--store postgres --dsn postgresql://...`.
 - The embedding model's id is stored with the index, and a query embedded by another model is refused: vectors from different models do not share a space.
+- Anthropic has no embedding API, so the four-provider choice applies to the answerer and the judge.
+
+**On a remote server:** the app listens on 127.0.0.1 only. Reach it with an SSH tunnel, `ssh -L 8060:127.0.0.1:8060 user@server`, then open http://127.0.0.1:8060/ on your own machine. It has no login, so do not expose it to the internet.
+
+## Measuring
+
+```sh
+uv run cited-answers score --out results/run.json        # the whole question set
+uv run cited-answers experiments                         # the stand-in grid, to results/experiments.json
+uv run cited-answers experiments --grid local            # with real local models (the local extra)
+uv run cited-answers gate --baseline results/baseline.json --current results/run.json
+```
 
 ## How a question is answered
 
@@ -83,7 +133,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 12 tests, a few seconds
+uv run pytest     # 24 tests, a few seconds
 ```
 
 ## Layout
@@ -97,8 +147,11 @@ src/cited_answers/
   extractive.py       the no-model answerer                pipeline.py index and ask
   questions.yaml      the 64 questions                     score.py    the scores
   gate.py, gate.yaml  the gate and its limits              cli.py      ask, score, gate, experiments, serve
-  web.py, static/     the Agate pages                      llm/        agentllm, vendored
-.github/workflows/quality.yml
+  web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
+tests/                the pipeline, the gate, the pages and uploads
+Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
+.github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change)
+docs/                 the screenshots
 ```
 
 ## Departures from the design
@@ -111,7 +164,9 @@ src/cited_answers/
 6. **False "not covered" is measured and gated** alongside correct refusals. Refusing everything would otherwise score full marks.
 7. **The gate was rebuilt for noise and size.** One question is 1.6 points of this set, so the gate also fails on any question that loses its gold passage. Judged scores get a noise band rather than a hard threshold, and there are separate floors for the no-model path and for a real answerer.
 8. **Ragas is not used.** The retrieval scores are a few lines each when computed directly from passage ids, and they are deterministic, which the gate needs. Ragas would add a large dependency tree for them. Judged scores go through the same provider layer as the answerer. Ragas' faithfulness metrics could be added as one more column.
-9. **The in-memory store is the default and the one measured.** The PostgreSQL + pgvector store is written to the design's table, with the title in the full-text column and a per-row language configuration, but it has not been run yet: the pgvector image has not been pulled.
+9. **The in-memory store is the default; PostgreSQL + pgvector is the option.** The PostgreSQL store follows the design's table, with the title in the full-text column and a per-row language configuration. Both are measured on the question set (RESULTS.md): they rank by words differently (BM25 against PostgreSQL's `ts_rank_cd`), so their scores differ by one question each way. Memory stays the default because nine documents do not need a database, and the first start should need nothing else.
 10. **The embedder, re-ranker and answerer are named and swappable.** Offline they are stand-ins: hashing, word overlap and extractive. Numbers measured with them describe the pipeline and the question set, not a real model. RESULTS.md keeps the two apart.
 11. **64 questions, not 60,** typed so the hard cases (paraphrases, codes, distractors, near misses) are counted separately. Growing the set towards 150 with generated and reviewed questions is the next step.
 12. **Dropped "the share of answers a reader accepts without opening the source"** as a success measure. There are no readers in this build to measure it with.
+13. **Added a document reader, uploads and a JSON API,** which the design did not have. The design's success measure is whether an answer can be trusted; a reader can only check a quote in context if it links to its place in the document, and the tool is only useful on someone's own documents if they can add them. Uploads are off unless asked for (`--uploads`), take only plain `.md` and `.txt` names, and are indexed at once.
+14. **Packaged as a container,** with the sample documents seeding a volume and the scores page filled at build time, so `docker compose up` gives a working tool with no key. The design named FastAPI but no way to run it.
