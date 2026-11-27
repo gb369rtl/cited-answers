@@ -3,7 +3,8 @@
 Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
 
 - **2026-11-27, Linux server: the 84-question set.** The no-model path, its experiment grid, the local models and PostgreSQL again, after the fixes listed in the README (unsupported sentences dropped, archived documents ranked below current ones, permissions, PDFs) and 20 harder questions ([below](#2026-11-27-the-84-question-set-no-model)).
-- **2026-11-27, Linux server: a real answerer, on the 64-question set.** Claude Opus 5.5 answering and Claude Haiku 5.5 checking support ([below](#2026-11-27-claude-opus-55-answering)). Not yet re-run on the 84.
+- **2026-11-27, Linux server: a real answerer on the 84-question set.** Claude Opus 5.5 answering and Claude Haiku 5.5 checking support, with unsupported sentences dropped and, for comparison, flagged ([below](#2026-11-27-claude-opus-55-on-the-84-question-set-with-unsupported-sentences-dropped)).
+- **2026-11-27, Linux server: a real answerer, on the 64-question set.** The first runs, the judge bug they exposed, and the A/A noise behind the gate ([below](#2026-11-27-claude-opus-55-answering)).
 - **2026-11-27, Linux server, 64 questions:** real local embedding and re-ranking models, and PostgreSQL with pgvector, with the no-model answerer ([below](#2026-11-27-local-models-and-pgvector-64-questions)).
 - **2026-11-20, Windows laptop, 64 questions:** the no-model path and its experiment grid ([below](#2026-11-20-the-no-model-path-64-questions)).
 
@@ -74,6 +75,22 @@ Still the extractive stand-in answering. Scores in percent, except MRR.
 - **Stage 3's criterion still cannot be shown.** Searching by meaning alone, both models find all 12 code questions, including the six new ones built on codes that differ by a digit or two (AD-140 and AD-160, CR-140 and CR-160). In ten short documents a code sits in one or two passages, which also carry the words around it.
 - **MRR is lower than on the 64 (0.950 against 0.991 for Qwen3 with bge-reranker-v2-m3), and all of the drop is in the new questions** (`score` with that setting, `results/run-84q-qwen3-local.json`). On the first 64 the gold passage now ranks first for every question (MRR 1.000), because the archived policy no longer outranks the current one. Below first place are the four injected questions, where the comment that repeats the question's words ranks first and the real policy second, and the two that ask what the archived version said, whose passage is placed below the current ones on purpose (fourth and fifth). Both are cases for the answerer, which is told passages are data and which passages are archived; neither can be judged without a real one.
 - **The answers do not move** (46.5% in every row): the remaining errors are the stand-in answerer's.
+
+## 2026-11-27: Claude Opus 5.5 on the 84-question set, with unsupported sentences dropped
+
+The same answerer and judge as the 64-question runs below, on the enlarged set (71 answerable, 13 not covered, including the new archived-version, injected, code and near-miss questions), after the changes of the same day: a sentence the judge rejects is now removed by default (`--support drop`), archived passages rank below current ones, and the judge is told a passage's status.
+
+| Run | Search | Unsupported sentences | Recall@6 | Correct | Refused right | Refused wrongly | Citation support (before removal) | Cost |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| D | hashing, hybrid, word-overlap re-rank | **dropped** (the default with a judge) | 94.4 | 83.1 | 100.0 | 7.0 | 89.7 | $0.48 |
+| F: D's answers | the same | flagged, kept | 94.4 | 90.1 | 100.0 | 5.6 | 89.7 | none (answers from D's cache) |
+| Q | Qwen3-Embedding-0.6B, hybrid, bge-reranker-v2-m3 | dropped | 100.0 | 87.3 | 100.0 | 2.8 | 89.3 | $0.48 |
+
+Scores in percent. Not one uncovered question was answered in any run, and every quote was found in its passage.
+
+**What dropping costs, and what it buys.** D and F are the same answers scored two ways. Dropping removed the sentence carrying a key fact in five answerable questions (q03, q41, q47, q68, q69), so correct answers fall from 90.1% to 83.1%. Read one by one, each removed sentence claimed more than its quote says: "rises from 27 to 29 days" where the quote gives only the 29; "a 7-year warranty, which covers defects in materials and workmanship" where the quote stops at the warranty; "it will probably cost you 15 pounds" from "Later changes cost 15 pounds"; and two sentences about the archived policy that add version numbers and a date found in other passages. Dropping is the default because a reader is then never shown a sentence its own quote does not back; `--support flag` keeps them, marked, for a reader who prefers more answer with the risk visible.
+
+**Better search still helps.** With real search models (Q), every gold passage is among the six sent and wrong refusals fall to 2.8%.
 
 ## 2026-11-27: Claude Opus 5.5 answering
 
