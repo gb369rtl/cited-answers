@@ -25,14 +25,22 @@ The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RE
 docker compose up --build
 ```
 
-Open http://127.0.0.1:8060/. Ask one of the example questions, follow a quote into its document, and add your own documents on the Documents page. With no key set, the answers come from the no-model stand-in: an extractive answerer that quotes the passage sentence best covering the question. The page header always says which answerer, search, embedder and store are in use.
+Open http://127.0.0.1:8060/. Ask one of the example questions and follow a quote into its document. To add your own documents from the Documents page, start it with an upload token and enter the same token in the form:
+
+```sh
+export CITED_ANSWERS_UPLOAD_TOKEN=$(openssl rand -hex 24); echo "$CITED_ANSWERS_UPLOAD_TOKEN"
+docker compose up --build
+```
+
+Without a token, uploads stay off and the Documents page says how to switch them on. With no key set, the answers come from the no-model stand-in: an extractive answerer that quotes the passage sentence best covering the question. The page header always says which answerer, search, embedder and store are in use.
 
 **With uv** (it installs Python 3.14 for you):
 
 ```sh
 uv sync
 uv run cited-answers serve                                  # http://127.0.0.1:8060/
-uv run cited-answers serve --corpus ~/my-docs --uploads     # your own folder, and uploads on
+uv run cited-answers serve --corpus ~/my-docs                # your own folder
+CITED_ANSWERS_UPLOAD_TOKEN=... uv run cited-answers serve --uploads   # uploads on, with a token
 uv run cited-answers ask "How long must passwords be?"
 uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # not covered
 ```
@@ -44,7 +52,7 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | Route | What it is |
 |---|---|
 | `/` | Ask a question; with none, the example questions and the documents |
-| `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once |
+| `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each), indexed at once, that asks for the upload token |
 | `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
 | `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
@@ -67,7 +75,9 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Passages | `--size`, `--send` | 350 tokens, top 6 | |
 | Store | `--store`, `--dsn` / `CITED_ANSWERS_STORE`, `CITED_ANSWERS_DSN` | `memory` | `postgres` (the `postgres` extra) |
 | Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the nine in `corpus/` | any folder of `.md` and `.txt` files |
-| Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, on in compose | |
+| Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, asked for in compose | they also need a token or a sign-in group; with neither they stay off and the page says how to switch them on |
+| Upload token | `CITED_ANSWERS_UPLOAD_TOKEN` (environment only, so it is not in the process list) | none | at least 16 characters; entered in the form, or sent as `Authorization: Bearer ...` |
+| Upload groups | `CITED_ANSWERS_UPLOAD_GROUPS` | none | with a groups header, the sign-in groups that may add documents without a token (comma-separated) |
 | Groups header | `--groups-header` / `CITED_ANSWERS_GROUPS_HEADER` | off | the header a single-sign-on proxy sets, such as `X-Forwarded-Groups` ([below](#behind-single-sign-on)) |
 | User header | `--user-header` / `CITED_ANSWERS_USER_HEADER` | off | `X-Forwarded-Email`: shown in the page header |
 | Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | none | |
@@ -206,7 +216,7 @@ docs/                 the screenshots
 10. **The embedder, re-ranker and answerer are named and swappable.** Offline they are stand-ins: hashing, word overlap and extractive. Numbers measured with them describe the pipeline and the question set, not a real model. RESULTS.md keeps the two apart.
 11. **64 questions, not 60,** typed so the hard cases (paraphrases, codes, distractors, near misses) are counted separately. Growing the set towards 150 with generated and reviewed questions is the next step.
 12. **Dropped "the share of answers a reader accepts without opening the source"** as a success measure. There are no readers in this build to measure it with.
-13. **Added a document reader, uploads and a JSON API,** which the design did not have. The design's success measure is whether an answer can be trusted; a reader can only check a quote in context if it links to its place in the document, and the tool is only useful on someone's own documents if they can add them. Uploads are off unless asked for (`--uploads`), take only plain `.md` and `.txt` names, and are indexed at once.
+13. **Added a document reader, uploads and a JSON API,** which the design did not have. The design's success measure is whether an answer can be trusted; a reader can only check a quote in context if it links to its place in the document, and the tool is only useful on someone's own documents if they can add them. Uploads are off unless asked for (`--uploads`), take only plain `.md` and `.txt` names, and are indexed at once. Every later question may retrieve an uploaded document, so an upload needs a token or a sign-in group; with neither, uploads stay off, even in the container, where they are asked for.
 14. **Packaged as a container,** with the sample documents seeding a volume and the scores page filled at build time, so `docker compose up` gives a working tool with no key. The design named FastAPI but no way to run it.
 15. **The support judge sees the quote in place.** The design asked the judge about the sentence and its quote alone. Measured with Claude Haiku 5.5, that rejected true sentences whose quote was a fragment ("must answer within five working days" has no subject). The judge now also gets the question and the quote's document and section, and is told that an added fact still fails. RESULTS.md has the before and after.
 16. **Documents declare their status, and archived ones rank below current ones.** The design's answer to out-of-date documents was re-indexing by content hash, which keeps the index fresh but cannot tell an archived policy from the one that replaced it. Answering from the wrong version is one of the most common complaints about these tools ([docs/user-problems.md](docs/user-problems.md), P4), so a document can say it is archived, a draft or superseded (front matter), its passages never rank above the current passage on the same section, and the page labels every clipping from one.

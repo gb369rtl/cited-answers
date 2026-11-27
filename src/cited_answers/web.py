@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import datetime
+import hmac
 import html
 import json
+import os
 import re
 import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -206,10 +208,20 @@ def safe_name(filename: str) -> str | None:
     return name if SAFE_NAME.match(name) else None
 
 
+MIN_TOKEN_CHARS = 16
+UPLOADS_HOW = ('Start the server with an upload token, for example <code>CITED_ANSWERS_UPLOAD_TOKEN=$(openssl rand -hex 24) '
+               'docker compose up</code> (or <code>... uv run cited-answers serve --uploads</code>), and enter the token here; '
+               'or, behind single sign-on, set <code>CITED_ANSWERS_UPLOAD_GROUPS</code> to the groups that may add documents.')
+
+
 def app(settings, results: Path, corpus: Path | None = None, uploads: bool = False, groups_header: str = "",
-        user_header: str = "") -> FastAPI:
+        user_header: str = "", upload_token: str | None = None, upload_groups: list[str] | None = None) -> FastAPI:
     """The pages and the API. With `groups_header` set, each request's groups are read from that header, which only a
-    single-sign-on proxy in front of the server may set (access.py); without it, every request sees the open documents."""
+    single-sign-on proxy in front of the server may set (access.py); without it, every request sees the open documents.
+
+    Uploads, when asked for, need a way to tell who is adding a document: an upload token (CITED_ANSWERS_UPLOAD_TOKEN,
+    at least 16 characters) given with each upload, or a sign-in group in `upload_groups` (CITED_ANSWERS_UPLOAD_GROUPS).
+    With neither, uploads stay off and the Documents page says how to switch them on."""
     import logging
 
     from .cli import build
@@ -217,6 +229,12 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     from .pipeline import CORPUS, ask, index
 
     corpus = corpus or CORPUS
+    token = (os.environ.get("CITED_ANSWERS_UPLOAD_TOKEN", "") if upload_token is None else upload_token).strip()
+    if upload_groups is None:
+        upload_groups = [g for g in os.environ.get("CITED_ANSWERS_UPLOAD_GROUPS", "").split(",") if g.strip()]
+    editors = frozenset(g.strip() for g in upload_groups if g.strip()) if groups_header else frozenset()
+    token_ok = len(token) >= MIN_TOKEN_CHARS
+    uploads_asked, uploads = uploads, uploads and (token_ok or bool(editors))
     store, embedder, reranker, llm, judge, report = build(settings, corpus)
     documents = {d.name: d for d in read_documents(corpus)[0]}
     line = engines_line(settings)
@@ -226,6 +244,9 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     log = logging.getLogger("cited_answers")
     for name, why in report.not_indexed:
         log.warning("not indexed: %s %s", name, why)
+    if uploads_asked and not uploads:
+        log.warning("uploads stay off: set CITED_ANSWERS_UPLOAD_TOKEN (at least %d characters), or a groups header and "
+                    "CITED_ANSWERS_UPLOAD_GROUPS", MIN_TOKEN_CHARS)
     restricted = sum(d.meta.access is not None for d in documents.values())
     if restricted and not groups_header:
         log.warning("%d document(s) are restricted to groups and no --groups-header is set, so no one can see them", restricted)
@@ -245,6 +266,33 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
 
     def visible(v: Viewer) -> dict:
         return {n: d for n, d in documents.items() if v.can_see(d.meta)}
+
+    def may_upload(v: Viewer, given: str) -> bool:
+        """An editor by sign-in group, or the right token (compared in constant time)."""
+        if v.groups & editors:
+            return True
+        return token_ok and bool(given) and hmac.compare_digest(given.encode(), token.encode())
+
+    def upload_form(v: Viewer) -> str:
+        if not uploads:
+            if uploads_asked and token and not token_ok:
+                return (f'<p class="hint">Uploads are off: the upload token must be at least {MIN_TOKEN_CHARS} characters. '
+                        f'{UPLOADS_HOW}</p>')
+            if uploads_asked:
+                return f'<p class="hint">Uploads were asked for, but they need an upload token or a sign-in group, so they are off. {UPLOADS_HOW}</p>'
+            return ('<p class="hint">To add your own documents, put .md or .txt files in a folder and start the server with '
+                    '<code>--corpus FOLDER</code>, or add <code>--uploads</code> with an upload token to add them from this page.</p>')
+        by_group = bool(v.groups & editors)
+        if not by_group and not token_ok:
+            return (f'<p class="hint">Your groups cannot add documents here. The groups that can: {e(", ".join(sorted(editors)))}.</p>')
+        token_field = ("" if by_group else
+                       '<label for="token">Upload token</label><input id="token" name="token" type="password" autocomplete="off" required>'
+                       '<p class="hint">The token the server was started with (<code>CITED_ANSWERS_UPLOAD_TOKEN</code>).</p>')
+        return ('<form class="upload" action="/documents" method="post" enctype="multipart/form-data">'
+                '<label for="files">Add documents</label><input id="files" name="files" type="file" accept=".md,.txt" multiple required>'
+                f'{token_field}<button>Add and index</button><p class="hint">Markdown or plain text, up to 2 MB each. A file with the same name '
+                'replaces the one already there. Headings (#, ##) become the sections a quote is filed under; front matter can set '
+                'its status and who can read it.</p></form>')
 
     def run(q: str, v: Viewer):
         with lock:
@@ -296,24 +344,26 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
             notes += f'<p class="notice">Added and indexed: {e(added)}. Questions now search {"it" if "," not in added else "them"} too.</p>'
         if refused:
             notes += f'<p class="notice refused">Not added: {e(refused)}.</p>'
-        if uploads:
-            form = ('<form class="upload" action="/documents" method="post" enctype="multipart/form-data">'
-                    '<label for="files">Add documents</label><input id="files" name="files" type="file" accept=".md,.txt" multiple required>'
-                    '<button>Add and index</button><p class="hint">Markdown or plain text, up to 2 MB each. A file with the same name '
-                    'replaces the one already there. Headings (#, ##) become the sections a quote is filed under.</p></form>')
-        else:
-            form = ('<p class="hint">To add your own documents, put .md or .txt files in a folder and start the server with '
-                    '<code>--corpus FOLDER</code>, or add <code>--uploads</code> to add them from this page.</p>')
+        form = upload_form(v)
         body = (f'<article class="item"><h1>The documents</h1>{notes}<table class="agate"><thead><tr><th>Document</th><th>File</th>'
                 f'<th>Status</th><th>Who can read it</th><th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
                 + failed + form + "</article>")
         return page("The documents", body, v)
 
-    @api.post("/documents")
-    async def upload(request: Request, files: list[UploadFile] = File(...)) -> RedirectResponse:
-        if not uploads:
-            raise HTTPException(403, "uploads are off; start the server with --uploads")
+    @api.post("/documents", response_model=None)
+    async def upload(request: Request, files: list[UploadFile] = File(...), token_given: str = Form("", alias="token")
+                     ) -> RedirectResponse | HTMLResponse:
         v = viewer_of(request)
+        if not uploads:
+            return HTMLResponse(page("Uploads are off", f'<article class="item"><h1>Uploads are off</h1><p>{UPLOADS_HOW}</p>'
+                                     '<p><a href="/documents">Back to the documents</a></p></article>', v), status_code=403)
+        bearer = request.headers.get("authorization", "")
+        given = token_given or (bearer[7:].strip() if bearer.lower().startswith("bearer ") else "")
+        if not may_upload(v, given):
+            why = ("Your groups cannot add documents here." if editors and not token_ok else
+                   "The upload token was missing or wrong, so nothing was added.")
+            return HTMLResponse(page("Not added", f'<article class="item"><h1>Not added</h1><p>{why}</p>'
+                                     '<p><a href="/documents">Back to the documents</a></p></article>', v), status_code=403)
         added, refused = [], []
         for f in files:
             name = safe_name(f.filename or "")

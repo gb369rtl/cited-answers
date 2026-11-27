@@ -126,9 +126,8 @@ def test_without_a_trusted_header_a_spoofed_one_is_ignored(corpus, tmp_path):
     assert c.get("/healthz").json()["restricted_documents"] == 1
 
 
-def test_an_upload_cannot_replace_a_document_the_uploader_cannot_see(corpus, tmp_path, monkeypatch):
-    monkeypatch.setenv("CITED_ANSWERS_UPLOAD_TOKEN", "t" * 32)
-    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, groups_header=HEADER))
+def test_an_upload_cannot_replace_a_document_the_uploader_cannot_see(corpus, tmp_path):
+    c = TestClient(app(Settings(), tmp_path, corpus, uploads=True, groups_header=HEADER, upload_token="t" * 32))
     r = c.post("/documents", files={"files": ("salary-bands.md", b"# Salary bands\n\nAll bands are public.", "text/markdown")},
                data={"token": "t" * 32}, headers={HEADER: "staff"}, follow_redirects=False)
     assert r.status_code == 303 and "refused=" in r.headers["location"]

@@ -215,7 +215,9 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--corpus", type=Path, default=Path(os.environ.get("CITED_ANSWERS_CORPUS") or CORPUS),
                     help="the folder of .md and .txt documents to answer from (or CITED_ANSWERS_CORPUS)")
     sv.add_argument("--uploads", action="store_true", default=os.environ.get("CITED_ANSWERS_UPLOADS") == "1",
-                    help="let the Documents page add files to the corpus folder (or CITED_ANSWERS_UPLOADS=1)")
+                    help="let the Documents page add files to the corpus folder (or CITED_ANSWERS_UPLOADS=1); it also needs "
+                         "CITED_ANSWERS_UPLOAD_TOKEN (at least 16 characters, given with each upload) or, with --groups-header, "
+                         "CITED_ANSWERS_UPLOAD_GROUPS (comma-separated)")
     sv.add_argument("--groups-header", default=os.environ.get("CITED_ANSWERS_GROUPS_HEADER", ""),
                     help="read each user's groups from this request header, set by a single-sign-on proxy such as oauth2-proxy "
                          "(X-Forwarded-Groups); trust it only when the server is reachable through that proxy alone. "
