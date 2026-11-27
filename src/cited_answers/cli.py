@@ -4,12 +4,13 @@
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
     cited-answers experiments [--out results/experiments.json]
-    cited-answers serve [--port 8060]
+    cited-answers serve [--port 8060] [--host 0.0.0.0] [--corpus FOLDER] [--uploads]
 
 Settings: --embedder hashing|openai:MODEL|gemini:MODEL|openrouter:MODEL|local:MODEL,
 --rerank none|overlap|local:MODEL, --answerer extractive|PROVIDER:MODEL (default extractive,
 the no-model stand-in), --judge PROVIDER:MODEL (default: the heuristic), --mode hybrid|meaning|words,
---size TOKENS, --send N, --store memory|postgres (with --dsn). Keys come from the environment.
+--size TOKENS, --send N, --store memory|postgres (with --dsn). Each setting can also come from the
+environment as CITED_ANSWERS_<NAME> (CITED_ANSWERS_ANSWERER, ...). Keys come from the environment.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 import time
 from dataclasses import asdict, dataclass
@@ -160,7 +162,10 @@ def main(argv: list[str] | None = None) -> int:
 
     def settings_args(sp):
         for f, default in asdict(Settings()).items():
-            sp.add_argument(f"--{f}", type=type(default) if default is not None else str, default=default)
+            kind = type(default) if default is not None else str
+            env = os.environ.get(f"CITED_ANSWERS_{f.upper()}")
+            sp.add_argument(f"--{f}", type=kind, default=kind(env) if env else default,
+                            help=f"default {default!r}; or set CITED_ANSWERS_{f.upper()}")
 
     a = sub.add_parser("ask")
     a.add_argument("question")
@@ -178,6 +183,11 @@ def main(argv: list[str] | None = None) -> int:
     settings_args(e)
     sv = sub.add_parser("serve")
     sv.add_argument("--port", type=int, default=8060)
+    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to listen on every interface (as in the container)")
+    sv.add_argument("--corpus", type=Path, default=Path(os.environ.get("CITED_ANSWERS_CORPUS") or CORPUS),
+                    help="the folder of .md and .txt documents to answer from (or CITED_ANSWERS_CORPUS)")
+    sv.add_argument("--uploads", action="store_true", default=os.environ.get("CITED_ANSWERS_UPLOADS") == "1",
+                    help="let the Documents page add files to the corpus folder (or CITED_ANSWERS_UPLOADS=1)")
     settings_args(sv)
     args = p.parse_args(argv)
     s = Settings(**{f: getattr(args, f) for f in asdict(Settings()) if hasattr(args, f)})
@@ -222,8 +232,8 @@ def main(argv: list[str] | None = None) -> int:
 
         from .web import app
 
-        print(f"pages on http://127.0.0.1:{args.port}/")
-        uvicorn.run(app(s, Path("results")), host="127.0.0.1", port=args.port, log_level="warning")
+        print(f"pages on http://{args.host}:{args.port}/", flush=True)
+        uvicorn.run(app(s, Path("results"), args.corpus, uploads=args.uploads), host=args.host, port=args.port, log_level="warning")
     return 0
 
 

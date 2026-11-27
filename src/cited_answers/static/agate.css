@@ -48,3 +48,17 @@ table.agate { border-collapse: collapse; font: 13px/18px var(--agate); font-vari
 .scores td.below small { display: block; font-size: 11px; }
 .better { color: var(--better); } .worse { color: var(--worse); }
 td.below .better, td.below .worse { color: var(--ground); }
+.mast .engines { margin: 0 0 0 auto; font: 12px var(--agate); color: var(--ink-2); letter-spacing: 0; }
+.intro .dek { font-size: 17px; line-height: 26px; }
+ul.examples, ul.docs { padding-left: 18px; margin: 4px 0 16px; }
+ul.examples a, ul.docs a { text-decoration-color: var(--rule-light); }
+.doc h2 { font: 700 22px/28px var(--franklin); margin: 24px 0 8px; } .doc h3 { font: 600 18px/26px var(--franklin); margin: 18px 0 6px; }
+.doc h4 { font: 600 16px/24px var(--franklin); margin: 14px 0 4px; }
+.doc mark { background: var(--spot-tint); color: inherit; outline: 2px solid var(--spot); outline-offset: 1px; }
+.notice { border-left: 3px solid var(--spot); padding: 6px 10px; margin: 8px 0 16px; background: var(--spot-tint); }
+.notice.refused { border-left-color: var(--ink); background: transparent; }
+form.upload { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--rule-light); display: grid; gap: 8px; }
+form.upload label { font: 600 13px var(--agate); text-transform: none; }
+form.upload button { justify-self: start; }
+.hint { font: 13px/19px var(--agate); color: var(--ink-2); margin: 4px 0 0; }
+code { font: 13px ui-monospace, "SFMono-Regular", Menlo, monospace; }

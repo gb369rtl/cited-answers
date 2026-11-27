@@ -47,6 +47,7 @@ class Store(Protocol):
     def search_words(self, query: str, k: int) -> list[tuple[str, float]]: ...
     def passage(self, pid: str) -> Passage: ...
     def documents(self) -> dict[str, str]: ...
+    def passage_counts(self) -> dict[str, int]: ...
 
 
 class MemoryStore:
@@ -113,6 +114,9 @@ class MemoryStore:
 
     def documents(self) -> dict[str, str]:
         return dict(self.doc_hash)
+
+    def passage_counts(self) -> dict[str, int]:
+        return dict(Counter(p.document for p in self.passages.values()))
 
 
 PG_SCHEMA = """
@@ -186,3 +190,6 @@ class PgStore:
 
     def documents(self) -> dict[str, str]:
         return dict(self.conn.execute("select name, hash from documents").fetchall())
+
+    def passage_counts(self) -> dict[str, int]:
+        return dict(self.conn.execute("select document, count(*) from chunks group by document").fetchall())
