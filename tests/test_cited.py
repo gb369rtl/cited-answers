@@ -134,3 +134,17 @@ def test_hashing_embedder_is_deterministic_and_unit_length():
     e = HashingEmbedder()
     a, b = e.embed(["leave policy"]), e.embed(["leave policy"])
     assert (a == b).all() and abs(float((a[0] ** 2).sum()) - 1) < 1e-5
+
+
+def test_a_judge_that_gives_no_verdict_is_not_counted_as_unsupported():
+    from cited_answers.answer import judge_support
+
+    cut = Turn('{"suppo', stop="max_tokens")
+    assert judge_support("s", "q", ScriptedLLM([cut, Turn("no idea")])) is None
+    assert judge_support("s", "q", ScriptedLLM([cut, Turn('{"supported": true}')])) is True
+    assert judge_support("s", "q", ScriptedLLM([Turn('{"supported": false}')])) is False
+    scripted = ScriptedLLM([Turn('{"supported": true}')])
+    judge_support("Managers answer within five days.", "must answer within five working days", scripted,
+                  question="How fast must a manager answer?", where="Leave policy > Requests")
+    sent = scripted.requests[0].messages[0].text
+    assert "How fast must a manager answer?" in sent and "Leave policy > Requests" in sent

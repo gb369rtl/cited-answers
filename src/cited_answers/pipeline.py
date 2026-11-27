@@ -57,5 +57,5 @@ def ask(question: str, store: Store, embedder: Embedder, reranker: Reranker, llm
     passages = [store.passage(pid) for pid in trace.sent]
     a = answer(question, passages, llm)
     if support:
-        check_support(a, judge)
+        check_support(a, judge, question, {p.id: p for p in passages})
     return Reply(question, trace, passages, a, time.perf_counter() - t0)

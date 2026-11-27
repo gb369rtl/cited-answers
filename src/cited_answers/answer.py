@@ -48,8 +48,12 @@ SCHEMA = {
     "required": ["answerable", "sentences"], "additionalProperties": False,
 }
 
-JUDGE_SYSTEM = """You check citations. Given a sentence and the quote offered as its source, answer whether the quote,
-on its own, supports everything the sentence states. Return JSON only: {"supported": true} or {"supported": false}."""
+JUDGE_SYSTEM = """You check one citation. You get the question that was asked, the document and section the quote comes
+from, the quote, and one sentence of the answer that cites it. Decide whether the quote, read where it sits, supports every
+claim in the sentence. Restating the quote, naming the subject that its document or section heading gives it, and applying
+the quoted rule to facts stated in the question all count as supported. A sentence that adds any fact, number, condition or
+judgement found in neither the quote, its headings nor the question is not supported.
+Return JSON only: {"supported": true} or {"supported": false}."""
 JUDGE_SCHEMA = {"type": "object", "properties": {"supported": {"type": "boolean"}}, "required": ["supported"], "additionalProperties": False}
 
 
@@ -127,17 +131,33 @@ def heuristic_support(sentence: str, quote: str) -> bool:
     return len(words & set(tokens(quote))) / len(words) >= 0.5
 
 
-def judge_support(sentence: str, quote: str, judge: LLM | None) -> bool:
+# Room for the judge to think: current small models think by default, and thinking counts against max_tokens.
+# At 200 tokens some verdicts were cut off before the JSON was written.
+JUDGE_MAX_TOKENS = 2000
+
+
+def judge_support(sentence: str, quote: str, judge: LLM | None, *, question: str = "", where: str = "") -> bool | None:
+    """Does the quote support the sentence? A judge model reads it in place (question, document and section); the
+    heuristic does not. None when the judge gave no readable verdict twice: that is counted apart, never as "no"."""
     if judge is None:
         return heuristic_support(sentence, quote)
-    resp = judge.complete(system=JUDGE_SYSTEM, messages=[UserMessage(f"Sentence: {sentence}\nQuote: {quote}")], json_schema=JUDGE_SCHEMA, max_tokens=200)
-    try:
-        return bool(_json(resp.message.text).get("supported"))
-    except (json.JSONDecodeError, AttributeError):
-        return False
+    prompt = f"Question: {question}\nFrom: {where}\nQuote: {quote}\nSentence: {sentence}"
+    for _ in range(2):
+        resp = judge.complete(system=JUDGE_SYSTEM, messages=[UserMessage(prompt)], json_schema=JUDGE_SCHEMA, max_tokens=JUDGE_MAX_TOKENS)
+        if resp.stop != "end":
+            continue
+        try:
+            verdict = _json(resp.message.text).get("supported")
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if isinstance(verdict, bool):
+            return verdict
+    return None
 
 
-def check_support(a: Answer, judge: LLM | None = None) -> Answer:
+def check_support(a: Answer, judge: LLM | None = None, question: str = "", passages: dict[str, Passage] | None = None) -> Answer:
     for s in a.sentences:
-        s.supported = judge_support(s.text, s.quote, judge)
+        p = (passages or {}).get(s.passage_id or "")
+        where = f"{p.title} > {p.section.split(' > ', 1)[-1]}" if p else ""
+        s.supported = judge_support(s.text, s.quote, judge, question=question, where=where)
     return a

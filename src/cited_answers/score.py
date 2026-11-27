@@ -117,6 +117,7 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "quote_validity_before_check": round(len(sentences) / proposed, 4) if proposed else None,
         "sentences_dropped": sum(r["dropped"] for r in rows), "answers_emptied_by_check": sum(r["emptied"] for r in rows),
         "citation_support": round(sum(s["supported"] for s in judged) / len(judged), 4) if judged else None,
+        "unjudged_sentences": len(sentences) - len(judged),
         "correct_not_covered": refused_un, "correct_not_covered_rate": round(refused_un / len(un), 4) if un else None,
         "false_not_covered": refused_ans, "false_not_covered_rate": round(refused_ans / len(ans), 4) if ans else None,
         "model_refusals": sum(r["outcome"] == "refusal" for r in rows), "cut_off": sum(r["outcome"] == "cut_off" for r in rows),
