@@ -112,7 +112,7 @@ def test_a_path_in_the_upload_name_is_dropped_so_the_file_stays_in_the_corpus(co
 def test_safe_name_keeps_plain_names_only():
     assert safe_name("Leave policy.md") == "Leave-policy.md"
     assert safe_name("../../etc/passwd.md") == "passwd.md"
-    assert safe_name(".hidden.md") is None and safe_name("notes.pdf") is None and safe_name("") is None
+    assert safe_name(".hidden.md") is None and safe_name("notes.docx") is None and safe_name("") is None
 
 
 def test_results_never_carry_the_database_password():

@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--port", type=int, default=8060)
     sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to listen on every interface (as in the container)")
     sv.add_argument("--corpus", type=Path, default=Path(os.environ.get("CITED_ANSWERS_CORPUS") or CORPUS),
-                    help="the folder of .md and .txt documents to answer from (or CITED_ANSWERS_CORPUS)")
+                    help="the folder of .md, .txt and .pdf documents to answer from (or CITED_ANSWERS_CORPUS)")
     sv.add_argument("--uploads", action="store_true", default=os.environ.get("CITED_ANSWERS_UPLOADS") == "1",
                     help="let the Documents page add files to the corpus folder (or CITED_ANSWERS_UPLOADS=1); it also needs "
                          "CITED_ANSWERS_UPLOAD_TOKEN (at least 16 characters, given with each upload) or, with --groups-header, "

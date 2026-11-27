@@ -162,6 +162,20 @@ EXAMPLES = ["How long must passwords be?", "What does error E-41 mean on the des
             "How many weeks of paid paternity leave do fathers get?"]
 
 
+def render_pdf(doc, start: int | None, end: int | None) -> str:
+    """A PDF's extracted text, page by page, with the characters from `start` to `end` marked."""
+    return "".join(f'<h3 class="page">Page {n}</h3><p class="pdf">{_marked(doc.text[s0:s1], s0, start, end)}</p>'
+                   for n, s0, s1 in doc.pages)
+
+
+def _marked(t: str, offset: int, start: int | None, end: int | None) -> str:
+    """`t`, which starts at `offset` in its document, with the part from `start` to `end` marked."""
+    if start is None or end is None or end <= offset or start >= offset + len(t):
+        return e(t)
+    i, j = max(start - offset, 0), min(end - offset, len(t))
+    return f'{e(t[:i])}<mark id="quote">{e(t[i:j])}</mark>{e(t[j:])}'
+
+
 def render_document(text: str, start: int | None, end: int | None, begin: int = 0) -> str:
     """A document from `begin` (after any front matter) as headings and paragraphs, the characters from `start` to `end` marked."""
     out, pos = [], begin
@@ -175,10 +189,7 @@ def render_document(text: str, start: int | None, end: int | None, begin: int = 
         b0 += lead
 
         def marked(t: str, offset: int) -> str:
-            if start is None or end is None or end <= offset or start >= offset + len(t):
-                return e(t)
-            i, j = max(start - offset, 0), min(end - offset, len(t))
-            return f'{e(t[:i])}<mark id="quote">{e(t[i:j])}</mark>{e(t[j:])}'
+            return _marked(t, offset, start, end)
 
         level = len(body) - len(body.lstrip("#"))
         if level and body[level:level + 1] == " ":
@@ -199,11 +210,12 @@ def engines_line(settings) -> str:
 
 
 MAX_UPLOAD_BYTES = 2_000_000
-SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(md|txt)$")
+MAX_PDF_BYTES = 20_000_000
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(md|txt|pdf)$")
 
 
 def safe_name(filename: str) -> str | None:
-    """The file's own name if it is a plain .md or .txt name, else None: no folders, no hidden files."""
+    """The file's own name if it is a plain .md, .txt or .pdf name, else None: no folders, no hidden files."""
     name = Path(filename or "").name.replace(" ", "-")
     return name if SAFE_NAME.match(name) else None
 
@@ -225,7 +237,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     import logging
 
     from .cli import build
-    from .ingest import read_documents
+    from .ingest import pdf_text, read_documents
     from .pipeline import CORPUS, ask, index
 
     corpus = corpus or CORPUS
@@ -280,7 +292,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                         f'{UPLOADS_HOW}</p>')
             if uploads_asked:
                 return f'<p class="hint">Uploads were asked for, but they need an upload token or a sign-in group, so they are off. {UPLOADS_HOW}</p>'
-            return ('<p class="hint">To add your own documents, put .md or .txt files in a folder and start the server with '
+            return ('<p class="hint">To add your own documents, put .md, .txt or .pdf files in a folder and start the server with '
                     '<code>--corpus FOLDER</code>, or add <code>--uploads</code> with an upload token to add them from this page.</p>')
         by_group = bool(v.groups & editors)
         if not by_group and not token_ok:
@@ -289,10 +301,15 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                        '<label for="token">Upload token</label><input id="token" name="token" type="password" autocomplete="off" required>'
                        '<p class="hint">The token the server was started with (<code>CITED_ANSWERS_UPLOAD_TOKEN</code>).</p>')
         return ('<form class="upload" action="/documents" method="post" enctype="multipart/form-data">'
-                '<label for="files">Add documents</label><input id="files" name="files" type="file" accept=".md,.txt" multiple required>'
-                f'{token_field}<button>Add and index</button><p class="hint">Markdown or plain text, up to 2 MB each. A file with the same name '
-                'replaces the one already there. Headings (#, ##) become the sections a quote is filed under; front matter can set '
-                'its status and who can read it.</p></form>')
+                '<label for="files">Add documents</label><input id="files" name="files" type="file" accept=".md,.txt,.pdf" multiple required>'
+                f'{token_field}<button>Add and index</button><p class="hint">Markdown or plain text up to 2 MB, or a PDF with a text layer '
+                'up to 20 MB. A file with the same name replaces the one already there. Headings (#, ##) become the sections a quote is '
+                'filed under, and a PDF\'s pages do; front matter can set a text file\'s status and who can read it.</p></form>')
+
+    def page_of(p, s) -> int | None:
+        """The PDF page a quote starts on; None for a text document."""
+        d = documents.get(p.document)
+        return d.page_at(p.start + s.located.start) if d else None
 
     def run(q: str, v: Viewer):
         with lock:
@@ -367,14 +384,23 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         added, refused = [], []
         for f in files:
             name = safe_name(f.filename or "")
-            data = await f.read(MAX_UPLOAD_BYTES + 1)
+            limit = MAX_PDF_BYTES if name and name.endswith(".pdf") else MAX_UPLOAD_BYTES
+            data = await f.read(limit + 1)
             if name is None:
-                refused.append(f"{f.filename} (only .md and .txt files with a plain name)")
+                refused.append(f"{f.filename} (only .md, .txt and .pdf files with a plain name)")
             elif (corpus / name).exists() and not (name in documents and v.can_see(documents[name].meta)) and (
                     name in documents or groups_header):  # never replace a document the uploader cannot read
                 refused.append(f"{name} (that name is taken)")
-            elif len(data) > MAX_UPLOAD_BYTES:
-                refused.append(f"{name} (larger than 2 MB)")
+            elif len(data) > limit:
+                refused.append(f"{name} (larger than {limit // 1_000_000} MB)")
+            elif name.endswith(".pdf"):
+                try:
+                    pdf_text(data)  # refuse a PDF with no text before writing anything
+                except ValueError as exc:
+                    refused.append(f"{name} ({exc})")
+                    continue
+                (corpus / name).write_bytes(data)
+                added.append(name)
             else:
                 try:
                     text = data.decode("utf-8")
@@ -405,7 +431,10 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                 f'<p class="hint">In effect from {e(nice_date(d.meta.effective))}.</p>' if d.meta.effective else "")
         if d.meta.access is not None:
             head += f'<p class="hint">Readable by: {e(", ".join(d.meta.access))}.</p>'
-        return page(d.title, f'<article class="item doc">{head}{render_document(d.text, start, end, d.body_start)}</article>', v)
+        if d.pages:
+            head += f'<p class="hint">Text extracted from the PDF, page by page; layout, tables and pictures are not kept.</p>'
+        text = render_pdf(d, start, end) if d.pages else render_document(d.text, start, end, d.body_start)
+        return page(d.title, f'<article class="item doc">{head}{text}</article>', v)
 
     @api.get("/api/ask")
     def api_ask(request: Request, q: str = Query(..., min_length=1)) -> dict[str, Any]:
@@ -419,7 +448,8 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                            "section": store.passage(s.passage_id).section, "match": s.located.how, "supported": s.supported,
                            "document_status": status_json(store.passage(s.passage_id).meta),
                            "document_access": list(store.passage(s.passage_id).meta.access or []) or None,
-                           "document_offsets": [store.passage(s.passage_id).start + s.located.start, store.passage(s.passage_id).start + s.located.end]}
+                           "document_offsets": [store.passage(s.passage_id).start + s.located.start, store.passage(s.passage_id).start + s.located.end],
+                           "page": page_of(store.passage(s.passage_id), s)}
                           for s in a.sentences],
             "removed_sentences": len(a.dropped) + len(a.unsupported),
             "removed": {"quote_not_found": len(a.dropped), "not_supported": len(a.unsupported)},
