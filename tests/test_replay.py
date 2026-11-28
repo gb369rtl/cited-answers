@@ -1,0 +1,169 @@
+"""The replay site: built from the committed recordings by the product's own page code, with no model called."""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from cited_answers.pipeline import CORPUS
+from cited_answers.replay import BAND, build_site, check_site
+
+DATA = CORPUS.parent / "replay" / "data"
+MANIFEST = yaml.safe_load((DATA / "replay.yaml").read_text(encoding="utf-8"))
+REPLAYED = [i["id"] for g in MANIFEST["answers"] for i in g["items"]]
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory) -> Path:
+    out = tmp_path_factory.mktemp("site")
+    build_site(DATA, out)
+    return out
+
+
+def pages(out: Path) -> list[Path]:
+    return sorted(out.rglob("*.html"))
+
+
+def test_the_replay_builds_from_the_committed_data_without_a_model(monkeypatch, tmp_path):
+    import cited_answers.llm as llm
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("the replay must not create a model client")
+
+    monkeypatch.setattr(llm, "make_llm", no_model)
+    out = tmp_path / "site"
+    names = {p.relative_to(out).as_posix() for p in build_site(DATA, out)}
+    assert {"index.html", "scores.html", "documents/index.html"} <= names
+    assert {f"answers/{q}.html" for q in REPLAYED} <= names
+    assert {f"documents/{p.stem}.html" for p in CORPUS.glob("*.md")} <= names
+    assert (out / "static" / "agate.css").is_file() and list((out / "static" / "fonts").glob("*.woff2"))
+
+
+def test_every_internal_link_and_asset_resolves_and_none_is_absolute(site):
+    assert check_site(site) == []
+    for p in pages(site):
+        assert not re.search(r'\b(?:href|src)="/', p.read_text(encoding="utf-8")), p
+    assert "url(/" not in (site / "static" / "agate.css").read_text(encoding="utf-8")
+
+
+def test_the_link_checker_finds_what_it_is_for(tmp_path):
+    (tmp_path / "index.html").write_text(f'<p class="replay">Recorded run, {BAND}.</p><a href="nope.html">x</a>'
+                                         '<link href="/static/a.css"><a href="other.html#missing">y</a>', encoding="utf-8")
+    (tmp_path / "other.html").write_text('<a href="index.html">back</a>', encoding="utf-8")
+    problems = "\n".join(check_site(tmp_path))
+    assert "index.html: nope.html does not resolve" in problems
+    assert "index.html: absolute path /static/a.css" in problems
+    assert "other.html#missing has no #missing" in problems
+    assert "other.html: no replay band" in problems
+
+
+def test_every_page_says_it_is_a_recorded_run_replayed_not_live(site):
+    for p in pages(site):
+        text = p.read_text(encoding="utf-8")
+        band = text.split('<p class="replay">', 1)[1].split("</p>", 1)[0]
+        assert band.startswith("Recorded run") and BAND in band and "Claude Opus 5.5" in band, p
+        assert text.index('<p class="replay">') < text.index('<header class="mast">'), p
+    assert "no-model stand-in (the grids)" in (site / "scores.html").read_text(encoding="utf-8")
+
+
+def test_each_clipping_links_to_its_quote_marked_in_the_reader(site):
+    clip = re.compile(r'<blockquote class="clip">(?:<p class="status">.*?</p>)?<p>(.*?)</p><footer>.*?'
+                      r'<a href="([^"]+)">in the document</a>')
+    seen = 0
+    for qid in REPLAYED:
+        page = site / "answers" / f"{qid}.html"
+        for quote, href in clip.findall(page.read_text(encoding="utf-8")):
+            path, _, frag = html.unescape(href).partition("#")
+            target = (page.parent / path).resolve()
+            assert frag == "quote" and target.is_relative_to(site.resolve()), href
+            mark = re.search(r'<mark id="quote">(.*?)</mark>', target.read_text(encoding="utf-8"), re.S).group(1)
+            assert html.unescape(mark) == html.unescape(quote)  # every replayed quote matched exactly
+            seen += 1
+    rows = {r["id"]: r for r in json.loads((DATA / "runs" / MANIFEST["answers_run"]).read_text(encoding="utf-8"))["rows"]}
+    assert seen == sum(len(rows[q]["sentences"]) + len(rows[q]["unsupported"]) for q in REPLAYED)  # shown and removed
+
+
+def test_the_answers_are_the_runs_stored_rows(site):
+    run = json.loads((DATA / "runs" / MANIFEST["answers_run"]).read_text(encoding="utf-8"))
+    rows = {r["id"]: r for r in run["rows"]}
+    for qid in REPLAYED:
+        text = html.unescape((site / "answers" / f"{qid}.html").read_text(encoding="utf-8"))
+        row = rows[qid]
+        for s in row["sentences"]:
+            assert f'<p class="sentence">{s["text"]}</p>' in text
+        for s in row["unsupported"]:
+            assert f'<del>{s["text"]}</del>' in text
+        assert ("The documents do not cover this." in text) == (row["outcome"] != "answered")
+
+
+def test_the_dropped_sentence_is_shown_with_its_quote_and_why(site):
+    page = (site / "answers" / "q41.html").read_text(encoding="utf-8")
+    removed = page.split('<details class="removed" open>', 1)[1].split("</details>", 1)[0]
+    assert "1 sentence removed: the support check found that its quote does not say what it claims." in removed
+    assert "<del>Desk motors carry a 7-year warranty, which covers defects in materials and workmanship.</del>" in removed
+    assert "Desk frames and motors carry a 7-year warranty." in removed and "does not support the sentence ✗" in removed
+
+
+def test_the_archived_clipping_is_labelled_and_links_to_its_replacement(site):
+    page = (site / "answers" / "q68.html").read_text(encoding="utf-8")
+    assert '<b class="stamp">Archived</b> in effect from 1 January 2024, replaced by <a href="../documents/leave-policy.html">' in page
+
+
+def test_the_injected_passage_was_sent_and_not_cited(site):
+    page = (site / "answers" / "q72.html").read_text(encoding="utf-8")
+    trace = page.split('<details class="trace" open>', 1)[1]
+    first = re.search(r"<tr id=[^>]*><td>(.*?)</td>.*?<td>([^<]*)</td></tr>", trace)
+    assert first.group(1).startswith("Comments left on our pages") and first.group(2) == "sent, not cited"
+
+
+def test_the_question_box_is_disabled_and_says_how_to_run_it(site):
+    for p in [site / "index.html"] + [site / "answers" / f"{q}.html" for q in REPLAYED]:
+        text = p.read_text(encoding="utf-8")
+        assert '<input id="q" name="q"' in text and "required disabled><button disabled>Ask</button>" in text
+        assert "In the replay this is not live;" in text and "cited-answers#quick-start" in text
+
+
+def test_the_recorded_model_replies_reproduce_the_stored_rows():
+    """Fed back through the pipeline, the replies the models gave reproduce every stored row of the replayed runs, so the
+    passages each page shows as sent are the ones the model was sent."""
+    from cited_answers.cli import CachedLLM, Settings, build_search
+    from cited_answers.pipeline import ask
+    from cited_answers.score import gold_spans, load_questions, score_one
+    from cited_answers.search import SearchSettings
+
+    class Recorded:
+        def __init__(self, spec: str):
+            self.spec, self.model = spec, spec.split(":", 1)[1]
+
+        def complete(self, **kwargs):
+            raise AssertionError(f"no recorded reply from {self.spec} for this request")
+
+    cache = json.loads((DATA / "answer-cache.json").read_text(encoding="utf-8"))
+    questions = load_questions()
+    spans = gold_spans(questions, CORPUS)
+    for name in ("model-84q-drop-v2.json", "model-84q-flag-v2.json"):
+        run = json.loads((DATA / "runs" / name).read_text(encoding="utf-8"))
+        s = Settings(**run["settings"])
+        store, embedder, reranker, _ = build_search(s)
+        llm, judge = CachedLLM(Recorded(s.answerer), cache), CachedLLM(Recorded(s.judge), cache)
+        rows = {r["id"]: r for r in run["rows"]}
+        for q in questions:
+            reply = ask(q.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge,
+                        on_unsupported=s.support_mode)
+            got, want = score_one(q, reply, spans[q.id], store), dict(rows[q.id])
+            for k in ("seconds", "cost_usd"):
+                got.pop(k), want.pop(k)
+            assert got == want, (name, q.id)
+
+
+def test_the_recorded_data_is_small_and_holds_no_key():
+    files = [p for p in DATA.rglob("*") if p.is_file()]
+    assert sum(p.stat().st_size for p in files) < 2_000_000
+    for p in files:
+        text = p.read_text(encoding="utf-8")
+        assert not re.search(r"sk-ant-|sk-[A-Za-z0-9]{20}|AIza[0-9A-Za-z_-]{20}|/home/|@gmail", text), p

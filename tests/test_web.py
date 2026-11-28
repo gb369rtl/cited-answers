@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -58,6 +59,16 @@ def test_a_clipping_links_to_its_document_with_the_quote_marked(client):
 def test_missing_document_is_a_404_and_an_empty_question_is_refused(client):
     assert client.get("/documents/nope.md").status_code == 404
     assert client.get("/api/ask", params={"q": ""}).status_code == 422
+
+
+def test_the_fonts_are_served_by_the_app_not_fetched_from_a_font_host(client):
+    page = client.get("/").text
+    assert "googleapis" not in page and "gstatic" not in page
+    css = client.get("/static/agate.css").text
+    for font in re.findall(r'url\("(fonts/[^"]+)"\)', css):
+        r = client.get("/static/" + font)
+        assert r.status_code == 200 and r.content[:4] == b"wOF2"
+    assert css.count("@font-face") == 3
 
 
 def test_health_and_documents_report_the_same_index(client):
@@ -203,3 +214,13 @@ def test_compose_passes_the_upload_token_through_from_the_shell():
 
     env = yaml.safe_load((CORPUS.parent / "compose.yaml").read_text(encoding="utf-8"))["services"]["app"]["environment"]
     assert env["CITED_ANSWERS_UPLOADS"] == "1" and env["CITED_ANSWERS_UPLOAD_TOKEN"] == "${CITED_ANSWERS_UPLOAD_TOKEN:-}"
+
+
+def test_a_removed_sentence_is_listed_with_its_quote_why_and_place(monkeypatch, tmp_path):
+    c = TestClient(app(_with_judge(monkeypatch, lambda r: "false"), tmp_path))
+    page = c.get("/", params={"q": "How long must passwords be?"}).text
+    removed = page.split('<details class="removed">', 1)[1].split("</details>", 1)[0]
+    assert "1 sentence removed: the support check found that its quote does not say what it claims." in removed
+    assert "<del>Passwords must be at least 14 characters long.</del>" in removed and "does not support the sentence ✗" in removed
+    link = removed.split('href="/documents/', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+    assert '<mark id="quote">Passwords must be at least 14 characters long.</mark>' in c.get("/documents/" + link).text

@@ -2,6 +2,8 @@
 
 Question answering over a set of documents. Every sentence of an answer quotes the passage it rests on, and code checks that each quote is really there and supports the sentence. The system says so plainly when the documents do not cover a question. The quality of the search is measured on every change, never assumed.
 
+See it: https://gb369rtl.github.io/cited-answers/ (recorded runs, replayed)
+
 ![An answer: one sentence, its quote from the desk manual, how the quote matched, and a link to the quote in the document](docs/answer.png)
 
 - Documents split at headings, each passage keeping its title, section path and exact place in its document.
@@ -176,6 +178,16 @@ uv run cited-answers experiments --grid local            # with real local model
 uv run cited-answers gate --baseline results/baseline.json --current results/run.json
 ```
 
+## The replay pages
+
+[gb369rtl.github.io/cited-answers](https://gb369rtl.github.io/cited-answers/) shows real recorded runs, not a live server: ten answers Claude Opus 5.5 gave on 2026-11-27, checked by Claude Haiku 5.5 (the home page's examples, an archived policy, a planted instruction, a near miss and a sentence the support check removed), every document with each quote marked, and the scores page. Every page says it is a replay, and the question box is disabled.
+
+```sh
+uv run cited-answers replay --out _site      # then open _site/index.html; no model is called
+```
+
+The recordings are in [`replay/data`](replay/data) ([`replay.yaml`](replay/data/replay.yaml) says what each is): the score files of the real-model runs, the experiment grids, and the replies the two models gave. The pages are rendered by the product's own page code from the stored rows, and a test feeds the recorded replies back through the pipeline to check they reproduce those rows. `.github/workflows/pages.yml` builds and publishes the site on every push to `main`; the build fails on a broken link, an absolute path or a page without the replay band.
+
 ## How a question is answered
 
 1. **Search by meaning:** the 30 passages nearest the question's embedding.
@@ -222,7 +234,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 74 tests, about two seconds
+uv run pytest     # 89 tests, about three seconds
 ```
 
 ## Layout
@@ -236,11 +248,13 @@ src/cited_answers/
   answer.py           the answer contract, the checks      quotes.py   normalise-then-locate
   extractive.py       the no-model answerer                pipeline.py index and ask
   questions.yaml      the 84 questions                     score.py    the scores
-  gate.py, gate.yaml  the gate and its limits              cli.py      ask, score, gate, experiments, serve
+  gate.py, gate.yaml  the gate and its limits              cli.py      ask, score, gate, experiments, serve, replay
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
-tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs
+  replay.py           the recorded runs as a static site
+replay/data/          the recorded runs the replay renders
+tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
-.github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change, and nightly)
+.github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change, and nightly), pages.yml (the replay)
 docs/                 the screenshots, and the research on user problems (user-problems.md)
 ```
 
@@ -264,3 +278,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 16. **Documents declare their status, and archived ones rank below current ones.** The design's answer to out-of-date documents was re-indexing by content hash, which keeps the index fresh but cannot tell an archived policy from the one that replaced it. Answering from the wrong version is one of the most common complaints about these tools ([docs/user-problems.md](docs/user-problems.md), P4), so a document can say it is archived, a draft or superseded (front matter), its passages never rank above the current passage on the same section, and the page labels every clipping from one.
 17. **Documents can be restricted to groups, read from a single-sign-on proxy.** The design had one shared corpus and no notion of who is asking. Oversharing is what holds back enterprise assistants (66% of surveyed Microsoft 365 organisations delayed or cancelled Copilot over it, CoreView 2026), and OWASP's LLM08 asks for permission-aware retrieval, so a document can list the groups that may read it and both searches leave out what the asking user may not read. Identity comes from a trusted proxy header rather than a login built into the app, because a company that needs permissions already has single sign-on.
 18. **PDFs are accepted, as text, page by page.** The design covered text documents only. Most company documents are PDFs, so a PDF's text layer is extracted with pypdf and each page becomes a section, which lets a clipping say which page it came from. Layout, tables and pictures are not kept, and scans are refused rather than indexed empty; OCR, Office files and tables are still out of scope.
+19. **A static replay of recorded runs.** The design served answers live. The build server is going, and a visitor gives a project a minute or two, so real answers recorded with Claude Opus 5.5 are published as static pages ([The replay pages](#the-replay-pages)), rendered by the same page code from the run's stored rows, with every page saying it is a replay. To make that possible the pages take their links from a small object (the server's routes, or relative file paths) and the fonts are served from the package instead of Google Fonts.

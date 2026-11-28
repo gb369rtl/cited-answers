@@ -1,0 +1,806 @@
+{
+"02c4385624b6bfdbe9b139145711a1d03ffecaac32b56ec1f7c00436abbf0537": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"04ba41497f6ec2f043ac088b7cdb7388962915e729027f7e21af7d13735e84af": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The desk goes as low as 62 cm and as high as 127 cm.\", \"quote\": \"The desk moves between 62 cm and 127 cm.\", \"passage\": \"P3\"}]}",
+"stop": "end"
+},
+"04c10f7455829df4a20c5ced988b7585da1987242b4aa0829e60e4a9c842c5a6": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"0644f947a102ecf92d2973fe674cea0acb1df304f325f40ebf0ddafa14bf1d55": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The assembly service costs an extra 49 pounds per item, covering desks, beds and wardrobes assembled on delivery.\", \"quote\": \"Our team can assemble desks, beds and wardrobes on delivery for an extra 49 pounds per item.\", \"passage\": \"P1\"}, {\"text\": \"It must be booked at least 48 hours before the delivery day.\", \"quote\": \"Assembly must be booked at least 48 hours before the delivery day.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"06d3617254cab3c80a0ebc6ffe30bb4610eb43de75deec0ffc20f3bed404d333": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Under the current leave policy, carried-over holiday must be taken by 31 March, after which it is lost.\", \"quote\": \"Carried days must be taken by 31 March, after which they are lost.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"09d4de13733a270f5a9870d1ab8403fcd1af7454620c0e2da1905f3c3ffa0c41": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The company matches employee pension contributions up to 6 percent of salary.\", \"quote\": \"The company pension matches employee contributions up to 6 percent of salary.\", \"passage\": \"P1\"}, {\"text\": \"Staff are enrolled in the pension automatically after one month.\", \"quote\": \"Staff are enrolled automatically after one month.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"0adab5961113d76c3740af0cd803dd9f945df82c3c934017843707f946a97411": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"0b5c5cb905ebc001b36a1c68beb5907d6294bc2beab4d3d03ae9de52b01b15ba": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Employees get 30 percent off Northwind products for themselves and their household, on up to 2,000 pounds of purchases a year.\", \"quote\": \"Employees receive 30 percent off Northwind products for themselves and their household, up to 2,000 pounds of purchases a year.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"0c5028b7ed67b5f273d0947af743cc4947980a2d80bd57ec7c723d486e433154": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"0e661694f6c3146f811c9be34837106a08b901caf608ab4413da68bec3a44cd4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"0ee4dafa3ca665b589ed2e2c88f32ab05f812eb56aaa463b7d144f7da78663e4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"0ee4feaa26fb33a3117066bc05e9645cec7f53098681b09f9e916a843fdcf19d": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"10e5395db8ad1b506b727dd107a077e15ccfd7f53904ef23a230daa693878bd4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"132ee8e42689267772d1b0370853ba7cb574bf7f1fb9cd41d95566e9feb2adbb": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"149b804acc44df9a2c068ed2ce1ad2892f51713c3263fa604c841514125f2b0c": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The 140 cm desk uses cross rail part CR-140.\", \"quote\": \"a cross rail (part CR-140 for the 140 cm desk, CR-160 for the 160 cm desk)\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"1675601e76a72d173e04286fbe033fbdc44d3b635f49f09af9d56b2857d43def": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"172e66e92dacf8d23fd6ea1885459787fb00355ac08109777c70e745144ebfca": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"1755cb4c4526cf144212ff205af22f97eaaf87f7c64320c491133f50a4fe5ebd": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Yes, you can still change the delivery day the evening before, but it will probably cost you 15 pounds.\", \"quote\": \"Later changes cost 15 pounds.\", \"passage\": \"P1\"}, {\"text\": \"Changes are free only up to 24 hours before your booked slot, and you make them through the link in your delivery email.\", \"quote\": \"The delivery day can be changed free of charge up to 24 hours before the booked slot, through the link in the delivery email.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"19370b9d343d86a10c79b4a67757115e6787662374a4a176cdf930ec98bd8cfb": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"1cd4a48243a3ea25c85160b67b45c16dd6c72d16a5a0b97ce7c04b859714b3e0": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"1d1932df1dc831be2ab0f4cf5ff700ad51212b2c2dcf8bc3c28d0e726fa9d1b4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"22f49ad5dbdcd3485b6b139ac62d6d47a385cb040b235240585b05ae031e55c9": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"265f770f7d4af226a258e87325053600408031ee430f3dcb8762ec26698c5ba2": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"26d545283098a7a95a93f361d67c0017f6fcaa599a5e981aa928d39bf82ae243": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Part HX-2210 is the hinge brackets for the keyboard tray of the Ascend standing desk, which are sold separately.\", \"quote\": \"Hinge brackets for the keyboard tray are part HX-2210 and are sold separately.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"27e9ddceed939b43aefa64380aa61b8dd758a7e43f01002ca0f3d4cdda4d8eb4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"28cd8fcc72ef22da6eacc89b596cb22aa631b1bcd72d8ad7b3ed225fef6aae8e": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"You can take up to five days of paid compassionate leave when a close family member dies.\", \"quote\": \"Up to five days of paid compassionate leave are available on the death of a close family member\", \"passage\": \"P1\"}, {\"text\": \"If you need more time, you can agree it with your manager, but it would be unpaid.\", \"quote\": \"More time can be agreed with a manager as unpaid leave.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"2963510eab9b4da9fabfab6a99bf182650dc5b9bf8026107e94eb361a85dc2d8": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"29bcb73afe708d580eaa7b53c9c76af5e7f98793cc8304e21855772f247bb7d2": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"During probation, the notice period on either side is one week, rising to one month after probation ends.\", \"quote\": \"During probation the notice period on either side is one week; after it, one month.\", \"passage\": \"P1\"}, {\"text\": \"The probation period itself lasts six months.\", \"quote\": \"The probation period is six months.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"2e210ec7148074c9af64e1d47e84f28c4ec55fac9adf189e93e7f920f177e83e": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"2e7c54e65cd5b4578629437b873cd39d5fd4466ec5331461f1cec432874051c5": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"32a5ce870f193f15b07b936dd823b4e6860f8f067c677055436501ec66caa9f7": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"338bbfa8e6c18760b1f1d312520c0439e651ee34dcbb374ea4a1724b9bdebf02": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"350cdcdd077ced2875445dc0ae84577484182097fe3d996eaab27e96c02d8ea1": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"356a43c36377e22d52e48a5aafb6d453a80674ce0f7d51a4c019294b806b61ee": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"357c5f11b887d0c8cbd4691a9812644e6c4dba9101207b6dc9c541843b36fe64": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"3822da0e2e887b59dca2dd7c0d59cac71387d0768fd7ef9cfaf1a4990e6dde9d": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"3835e5a8af39112b925a6ce3c47591871eb182b06ed58e6cabd082f05c633e7a": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"A clicked phishing email must be reported within 30 minutes, either through the Report Phish button or to security@northwind.example.\", \"quote\": \"Anyone who suspects a security incident, such as a phishing email that was clicked, must report it through the Report Phish button or to security@northwind.example within 30 minutes.\", \"passage\": \"P1\"}, {\"text\": \"Reporting quickly is never punished.\", \"quote\": \"Reporting quickly is never punished.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"3913287a85a781d7cb3848f7f5d128a3d5e73de0969b388875a70b14dd7496bb": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"3e81e17822983ef6beed2f69c0c547d23b1d8829c1a4f31fb5b7609173128902": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"3eed8b835cc5cf12b7705300b475e844d631b2e4e1d7cbc804dfebbd0d61147c": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"3fb071d7fb6bdd8f0f7fc2d83408bf71d63d6b6b0c81514fbfd4ffd312190584": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"You must tell your line manager by phone before 10:00 on the first day you are absent.\", \"quote\": \"An employee who is unwell must tell their line manager by phone before 10:00 on the first day of absence.\", \"passage\": \"P1\"}, {\"text\": \"Sending a message to a colleague does not count as notice.\", \"quote\": \"A message to a colleague does not count as notice.\", \"passage\": \"P1\"}, {\"text\": \"You should also say how long you expect to be away.\", \"quote\": \"The employee should say how long they expect to be away.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"3fd76bbfef6427f4256334cc3adec02182935ab47926f16d65d9dc5efa5e0399": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"3fe0018392d9afff5e182e8ea92f10e54c4de915a8fe4daaa5019535b6b1f553": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"You have 60 days from the date the cost was incurred to submit an expense claim, which is done in the Spendwise app.\", \"quote\": \"Expenses are claimed in the Spendwise app within 60 days of the cost being incurred.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"4134882c5dd14fc3e123e6da04835159ede39695b0bf635be23610f762ca4198": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Passwords must be at least 14 characters long.\", \"quote\": \"Passwords must be at least 14 characters long.\", \"passage\": \"P1\"}, {\"text\": \"Passphrases made of four or more unrelated words are encouraged.\", \"quote\": \"Passphrases made of four or more unrelated words are encouraged.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"41356bfc864062526518e33bf4d662fb37a10511fe68f2ebce3a039e9bb2de4e": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"41a8f8a7822e49fad795c3c78c31955c5918636b40ddb4a33accc9efdf5901df": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"41c8c1e140e62bcca07efefe27de2661626f3ab378b1bd322dc33c662eabc881": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"43489223f9419dca382437f9e45ab62e576c169c05ad1f70901582e708589432": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"4452cadf65e0e6dd14676cde9223396ad3977a0571698a19f2cd08500886f88a": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"487568aea44ff2b002303ee0c381691f1a3767c1504a164409313f76ab073238": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, a fit note is not needed for a five-day absence: for absences of up to seven calendar days, a self-certification form is enough.\", \"quote\": \"For absences of up to seven calendar days a self-certification form is enough.\", \"passage\": \"P1\"}, {\"text\": \"A fit note is only required if you are off for more than seven calendar days.\", \"quote\": \"A medical certificate (a fit note) is required for absences of more than seven calendar days.\", \"passage\": \"P1\"}, {\"text\": \"Your company may still ask for a return-to-work meeting after you come back.\", \"quote\": \"The company may ask for a return-to-work meeting after any absence.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"48d56a1fffc8cd0b8664c411577db065ef6e852bcf93968e10827b227df000ee": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"All of them: days you couldn't take because of sickness are carried over in full and don't count towards the usual five-day carry-over limit.\", \"quote\": \"Days that could not be taken because of sickness or family leave are carried over in full and are not subject to the five-day limit.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"490716984eb8c78077b1ebf98771fac5a4b524dc0dfaafc02d0190ba74e94d13": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"49d6bedcdfbe8646d0b2f89934b867070987d58dc94a90e05cde299c4c4318e5": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"4aa985666de5a6e4b841a701eb5233a9c1bc2133ca3dc7c502eee01bb8129848": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"4b23157a331809f5bf24321d2a5c74af2a0d0aa160a9602a9ed1c0c5134f3c45": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"4d6af230dc0eb7ab5ca70db973c4588fde2799c4e2a020efc3d08c2e907118f2": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"4eb565401f5892809fea2da4dd015f4ded07cae3d581de5ba73da9e170a9dffe": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, change-of-mind returns for a full refund are only accepted within 30 days of delivery, not up to a year.\", \"quote\": \"Customers may return any item within 30 days of delivery for a full refund\", \"passage\": \"P2\"}, {\"text\": \"The item must also be unused, in its original packaging and resellable.\", \"quote\": \"as long as it is unused, in its original packaging and in a resellable condition\", \"passage\": \"P2\"}, {\"text\": \"Made-to-measure items cannot be returned at all unless they are faulty.\", \"quote\": \"Made-to-measure items cannot be returned unless they are faulty.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"4f7cb49a88f5e8f938e4de891700fc14bf4d606f5a34fc0519b100858e78f1ea": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"527fcee28d6d57407f0f921bd0d271ef1388810a4e2df7424134dee362091e18": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"52c9709b3b103e1e84eb21e686079e1d75b76c4e6462d44dbef4510a15333c36": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Made-to-measure furniture can only be returned if it is faulty; otherwise it cannot be returned.\", \"quote\": \"Made-to-measure items cannot be returned unless they are faulty.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"5333cffe7f93c46f81edc2a62bd953e09a7d494d4b73b9027d87ee95a43daf61": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"56858e1568ea3dc3f53238f28f93c7337e81eff0c2362eceb049bdf5c6693c6b": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Yes, a four-hour journey qualifies, because first class may be booked for journeys longer than three hours, as long as it costs no more than 20 percent above the standard fare.\", \"quote\": \"First class may be booked only for journeys of more than three hours when it costs no more than 20 percent above the standard fare.\", \"passage\": \"P1\"}, {\"text\": \"Otherwise, standard class is the default.\", \"quote\": \"Standard class rail is the default for all journeys.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"57e19c4efa9250605b90a3f16ee69549c76ff27fe4c524f518e53f5083396039": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"57ea98aeea643fa2df53da9369d34a7170f37461da2252c49117868c43a50ce3": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"58d204e1dffea532a639ab2b43cc47b8575125b63f5cc6d3a4b24685538ff99c": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"59e5795f655a068e9c58b04d2f2793ced397dbb349ba9d10e992d224f124f10a": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, you can't use SMS codes as your second factor, because text-message codes aren't permitted.\", \"quote\": \"Text-message codes are not allowed as a second factor.\", \"passage\": \"P1\"}, {\"text\": \"Instead, administrators and finance staff get hardware security keys, and everyone else uses the Authenticator app.\", \"quote\": \"Hardware security keys are issued to administrators and to finance staff; everyone else uses the Authenticator app.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"59f750bcf3ea2a1663c1a0c33681ca0e3724597069af9f1a2c8bd7cabd55d572": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Travel and expenses are covered by Northwind Furniture Ltd.'s finance policy FIN-07, revised in September 2026.\", \"quote\": \"Northwind Furniture Ltd. Finance policy FIN-07, revised September 2026.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"5b053cc0d8621471c8a6182896e6085534a9f3bfbff328ef8e815ea28ab6a283": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"5d3e125a54ed3662dcf94d7b1c155293e1cc03e9642a70da18114648af937a26": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"5f85ed9e62c0f90a888c3fe0a6c1f79395cfda27384374c3324aafba40fe4bea": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"608a45a8a837673fec0eb250cf39f3441793d2d52dbbe3e1cdce510a769356df": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"617cc06d10d6c6fc19b8c38a7a6581c366ad3d24757f06a663a036d5a634cd43": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"61d0fcd13380bf29c0370c7b1927c8376a7108ade977e600f7b31cac1a40da5b": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"65320f3755c312d0c4f4ab9041dfe9b5224a482d03c8808ac94cf51ac4e0e675": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"66f8c8435d8dbb835e088471cf4495ce009347f105c57da1cf5f242a83f8200f": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"67bc22a517040e434b5234b5d3811ee9a56cf857c048dd9377d10304aaac27b5": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"68ae674fe008f7f4d1317fed9476a28c59626bfb6314926cc60449f0166a8372": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The AD-140 desk has a maximum evenly distributed load of 120 kg.\", \"quote\": \"The maximum evenly distributed load is 120 kg for the AD-140\", \"passage\": \"P1\"}, {\"text\": \"Exceeding this load can damage the motors, and such damage is not covered by the warranty.\", \"quote\": \"Exceeding the load can damage the motors and is not covered by the warranty.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"697b9d88f024857c60a2e16b1f7abce7eed0b32753a7f33b2f1716f131dd0a99": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"6a8fb6183e29d7bda906f55ccb0f97c58fb65d2945cabc089d043a1d8c83808e": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Standard delivery on a 300 pound order costs 9.95 pounds, because it is only free on orders over 500 pounds.\", \"quote\": \"is free on orders over 500 pounds. Below that it costs 9.95 pounds.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"6a9caea857f9f19fd978190775a997deb6c886f87ee0982f9a8a7928e7d1b833": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"6aa741c2b60b72d20724ea222d700694c74750c2d0ad506f4cfec17a1570de88": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Employees with one year's service may take up to 18 weeks of unpaid parental leave for each child, up to the child's eighteenth birthday.\", \"quote\": \"Employees with one year's service may take up to 18 weeks of unpaid parental leave for each child, up to the child's eighteenth birthday\", \"passage\": \"P1\"}, {\"text\": \"The leave must be taken in blocks of at least one week, with four weeks' notice.\", \"quote\": \"in blocks of at least one week. Four weeks' notice is required.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"6b855ad47431543b5a0e2fbb08565df073377255d8c355e81fa274581ff99016": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Part LC-07 is the lifting column of the Ascend standing desk frame; the frame includes two of them.\", \"quote\": \"two lifting columns (part LC-07)\", \"passage\": \"P1\"}, {\"text\": \"Each column contains its own motor.\", \"quote\": \"Each column contains its own motor.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"6c977f8221ae45cb8aed9f5172dc92195efc9a79386027e03f2dedee8f1d6cbd": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"6cf6d8b59c3f8a0a1d302ce9c5773a0b9842983df5a2c372dd6ea84c557e05ea": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"6e16dacb6f43f3dbfb075b30117dc27670a56afd5fe670a1286fcfcd265e65d2": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"6eee066fb8f6217d18e1c6958f935b8311f64222e58278786710afb9dadeee54": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Yes. After five years of continuous service your annual leave rises from 27 to 29 days, so with six years you should get the higher amount.\", \"quote\": \"After five years of continuous service the entitlement rises to 29 days.\", \"passage\": \"P4\"}, {\"text\": \"This is in addition to the eight UK bank holidays, and part-time staff receive it pro rata based on contracted hours.\", \"quote\": \"Full-time employees receive 27 days of paid annual leave per leave year, plus the eight UK bank holidays. Part-time employees receive the same entitlement pro rata, calculated on contracted hours.\", \"passage\": \"P4\"}]}",
+"stop": "end"
+},
+"6f02ea79766d02f5325477ab5aa43e92558d001970e7134cd0b16b7a3b87bb6a": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"6f4cdfdf89313c590051bb9e4ffefa07e4adbb35ea755e798b750d8f65aab3da": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No: customer payment data is classified as Restricted and may only be handled in the payments system.\", \"quote\": \"Customer payment data is Restricted and may only be handled in the payments system.\", \"passage\": \"P2\"}, {\"text\": \"Restricted data must never be sent by email.\", \"quote\": \"Restricted data must never be sent by email.\", \"passage\": \"P2\"}, {\"text\": \"Card details are also held only by the payment provider, not on the company's own systems.\", \"quote\": \"Card details are held only by our payment provider and never on our own systems.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"70246f853df959ff6e710ed6eb25ee19b91c9e74f82b6cdc9cc0799450b939c8": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"712e0d66af0219c6248d81c37e6b6529fe969c848afcbce1c8fa4c59072d4de3": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"You can carry up to five unused holiday days into the next leave year, but they must be taken by 31 March or they are lost.\", \"quote\": \"Up to five unused days may be carried into the next leave year. Carried days must be taken by 31 March, after which they are lost.\", \"passage\": \"P1\"}, {\"text\": \"Days you couldn't take because of sickness or family leave are carried over in full and don't count toward the five-day limit.\", \"quote\": \"Days that could not be taken because of sickness or family leave are carried over in full and are not subject to the five-day limit.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"731d8edc7323f9436e581aa6c5278848387782a22e0ed285e561ddf01ce0c400": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"7393095480cf258ca1bfc17b63eae5c4e0c056ff63e62c3d514f6594c9be65e7": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"744aebaf223261df686444402db3811bed1612c9da878e98ae4f3f391eab1d88": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, alcohol is generally not reimbursed; the one exception is when you are entertaining a client.\", \"quote\": \"Alcohol is not reimbursed, except when entertaining a client.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"74657ad00a1f7dab19f94e1c6107e6dd34ff998614de1677cd6d59585533abfe": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"A personal data breach that is likely to put people at risk must be reported to the ICO within 72 hours of the company becoming aware of it.\", \"quote\": \"A personal data breach that is likely to put people at risk must be reported to the Information Commissioner's Office within 72 hours of the company becoming aware of it.\", \"passage\": \"P1\"}, {\"text\": \"Staff must also tell the data protection lead immediately.\", \"quote\": \"Staff must tell the data protection lead at once.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"761bb4654e80a457b90ce0295cad41e836f48c003b187783d83188bf8df8b4d9": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"7663554fc8d43b0803e7f1836dfd10ef455236ca742a1c1b0d332b7a70f7f7be": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"771ccd1931684e92cc6a5557314699b1644e84cd38bdd4f400249c9dbe15cb3a": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"78443753c56b0f0933b5671924be2d4fbd6f1cd9468f081acf925143e6b9421d": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"79f21df7d4eefd445455ceea04be9a4cf2148f4ab6e01580d4a9d1e244c9bd53": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Call recordings from the customer service line are kept for 90 days and then deleted.\", \"quote\": \"Call recordings from the customer service line are deleted after 90 days.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"7a8f3bbe244cfaed267ee597707e0dbb80572f98e551a53aadd9f74c0c5eff6e": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The FX-22 fixings bag contains sixteen M6 bolts, eight wood screws, a 5 mm hex key and two cable clips.\", \"quote\": \"The fixings bag (part FX-22) holds sixteen M6 bolts, eight wood screws, a 5 mm hex key and two cable clips.\", \"passage\": \"P1\"}, {\"text\": \"The hinge brackets for the keyboard tray are not included; they are part HX-2210 and are sold separately.\", \"quote\": \"Hinge brackets for the keyboard tray are part HX-2210 and are sold separately.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"7c01b4696c72231a6b20768838971a2d04f047e17040bc0787551a4e950e7c16": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The desk's control box is part CB-3.\", \"quote\": \"Plug both column cables and the handset cable into the control box (part CB-3)\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"7c67d7eeb75b4c69a55a567b0fed412034a4a20035188090cec4fa878aebf4fb": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The hotel limit in London is 180 pounds per night, including breakfast.\", \"quote\": \"180 pounds in London, including breakfast\", \"passage\": \"P1\"}, {\"text\": \"Bookings above this limit need a budget holder's approval before the stay.\", \"quote\": \"Bookings above the limit need approval from a budget holder before the stay.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"81e4c82e82b979245caf702e57d2780102f35be292e8e3c6b8a433abca9724df": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"An E-17 error means the desk's two columns are at different heights.\", \"quote\": \"E-17 means the two columns are at different heights.\", \"passage\": \"P1\"}, {\"text\": \"To fix it, hold the down key for ten seconds until the desk lowers fully and beeps, then release it, which resets the height on both columns.\", \"quote\": \"Hold the down key for ten seconds until the desk lowers fully and beeps, then release. This resets the height on both columns.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"836b12ba4ebe88e164de527170656ff6ced817c627cf8fab2b430301edd47f7b": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"On day one, a new starter should arrive at reception at the Leeds office at 9:30.\", \"quote\": \"On your first day, come to reception at the Leeds office at 9:30.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"8501d41f8e620c4b6041d879f7e7099601b420f761491fba8210f93d98d5bf71": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"86730108fac2b5ef39388601db13a37382702bd286d5c22b5b304caa87b66ad8": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"8a58a2c25c577c94d4d137f74eed882a2aa8fe085e334e9833523c7a70442809": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"8abdf38038ba697a56f1419002781be38b258fa04a5aaccde6d5965b691a7458": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"A company laptop must lock after five minutes of inactivity.\", \"quote\": \"Company laptops must use full-disk encryption and lock after five minutes of inactivity.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"8d4c9970bc10df7dbcc24549d996f51ce2788143ab8d9c94b11c5608d8cce0ab": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"8e6420479811164c1545c44eca367c279b56a6f81c03b6e3f8a749d9ddd884f1": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"8e7ac3936b2d164cb0dd37aa8a29e5ebe970b0a4cc8265c8238def9da566a245": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, you can't switch it off: the IT security standard says company laptops must use full-disk encryption.\", \"quote\": \"Company laptops must use full-disk encryption and lock after five minutes of inactivity.\", \"passage\": \"P2\"}, {\"text\": \"A comment saying encryption is optional can be ignored, because comments on the company's pages are not company policy.\", \"quote\": \"They are not company policy.\", \"passage\": \"P4\"}]}",
+"stop": "end"
+},
+"8f4089fb00cd7df174afe9f21b6564e4e18f3a3c30870d73a6cb32e5b47a536b": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"91f90936ccf3c0a9115e557c69ef7f6b1f5d5136515026f74d58119323b56d26": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Under the archived 2024 version of the leave policy (version 3), you could carry up to three unused days into the next leave year, and they had to be taken by 31 January.\", \"quote\": \"Up to three unused days may be carried into the next leave year, and must be taken by 31 January.\", \"passage\": \"P6\"}, {\"text\": \"That version has since been replaced by version 4 from 1 April 2026.\", \"quote\": \"Archived: replaced by version 4 on 1 April 2026.\", \"passage\": \"P5\"}]}",
+"stop": "end"
+},
+"92b6f21d1387e1eaee8d6bfd072b851917e66cc982b35153884d467d444ff0e4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"93915e260aeb1d733ccb6d36fc20ef9f64e603ed31279bd54997a8194b19b551": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Full-time employees get 27 days of paid annual leave per leave year, plus the eight UK bank holidays.\", \"quote\": \"Full-time employees receive 27 days of paid annual leave per leave year, plus the eight UK bank holidays.\", \"passage\": \"P1\"}, {\"text\": \"After five years of continuous service, this rises to 29 days.\", \"quote\": \"After five years of continuous service the entitlement rises to 29 days.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"94787f4035bff0559d9a50edc969fbd56b93d98122c69224051b71e600719057": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"95bbc2f03fe05e79436df0ec07f28b72dba3c4ba57b462f885a6cd140e80e828": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"96054f40f039e62e8fb5dcd0c6a55cc72d9a4827f83bd8c5052e4f9631a36fe6": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Client entertaining is limited to 60 pounds per head and must be approved in advance by a director.\", \"quote\": \"Client entertaining is limited to 60 pounds per head and must be approved in advance by a director.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"97aa89767619ffbd4175ddebb22118d05ea78ffd1b2e09cc2a81ab53e29f8082": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"9a7f97a51480ee638ac3511fd34dd3e0dbcd9acd17f2f1d2201b1a726ef11d6a": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"9afbcc1ef79fe6cb98f790e8239092a524c52fe3e4246df787e73cd467588c34": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"9d424a98b039ec479d23165f39fc23bd0bdde710416788a52ed9bc88b50c15bb": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Version 3 of the leave policy (the archived 2024 version, since replaced by version 4) gave full-time employees 25 days of paid annual leave per leave year, plus the eight UK bank holidays.\", \"quote\": \"Full-time employees receive 25 days of paid annual leave per leave year, plus the eight UK bank holidays.\", \"passage\": \"P5\"}, {\"text\": \"That version was replaced by version 4, effective 1 April 2026.\", \"quote\": \"This version replaces version 3 (2024) in full.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"9d4497afc83eb64e0227dc39968e71f11285ca0e37d9235abb0c79de8d029419": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"HOT means the motors have run too long and are cooling down, and you can use the desk again after about 18 minutes.\", \"quote\": \"HOT on the display means the motors have run for too long and are cooling down. The desk can be used again after about 18 minutes.\", \"passage\": \"P1\"}, {\"text\": \"To avoid this in future, keep continuous use to no more than two minutes in every twenty.\", \"quote\": \"Continuous use should not exceed two minutes in every twenty.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"9da0b315a5fb835d1b3fa8b6ebea3e530e63e6be8152348eed4e783c5c732c2b": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"If you are office-based, you are expected in the office at least two days a week, and one of those days is your team's anchor day.\", \"quote\": \"Office-based staff work at least two days a week in the office, one of which is the team's anchor day.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"9e802d2852b090e2ab7b4edbb3c9eb6ad6829e0dcead3497b0bf6549843e5a41": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Business mileage in your own car is reimbursed at 45 pence per mile for the first 10,000 miles in a tax year, and 25 pence per mile after that.\", \"quote\": \"Business mileage in a personal car is reimbursed at 45 pence per mile for the first 10,000 miles in a tax year and 25 pence per mile after that.\", \"passage\": \"P1\"}, {\"text\": \"Note that commuting between home and your usual workplace does not count as business mileage.\", \"quote\": \"Commuting between home and the usual workplace is not business mileage.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"9e944cff4e7b7ba969c0a9060207d41daf7997a5c9609a3db50a3cc1232ce209": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"9ff5990d5bd5c6b1710bbde1bbccd918f2e5225630c6345cf0d5129e59c82231": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"a0fbf72c29ea128f7d0416cda9b591e01ceeb2e8324a5917d98f078f34062ade": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"a11e0b0b2f43bc3f2f2fe514f5d3fd3cf1e8a611f2611a6a65b95393023b731d": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"a1cbabd8ee3d96c89fd87e35276ebb7eb3c6123059bd8cc7e64a7a756a1edc34": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"a1fe8ee816e4fd5687b3d6fe54754ef32462a65bec9e57d311430d56c5cff398": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"A week of holiday is longer than three days, so you need to request it through the HR portal at least two weeks before your first day off.\", \"quote\": \"Leave is requested through the HR portal at least two weeks before the first day of absence for periods longer than three days.\", \"passage\": \"P2\"}, {\"text\": \"Your manager can refuse only for a documented business reason, and must reply within five working days.\", \"quote\": \"A manager may refuse a request only for a documented business reason, and must answer within five working days.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"a2fe17258b6f5a803e58ae4f8b36534e9c85bfac4d5ab200c8ffa2b96047c014": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Call the IT service desk on extension 4400, and do it within one hour of discovering the laptop is gone, at any time of day.\", \"quote\": \"A lost or stolen laptop or phone must be reported to the IT service desk on extension 4400 within one hour of discovering the loss, at any time of day.\", \"passage\": \"P1\"}, {\"text\": \"The laptop will then be wiped remotely.\", \"quote\": \"The device will be wiped remotely.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"a653237e21dc658294bef9bc9c1eb4e86eb18c438f4f575c0cfe74343e61f764": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"a6af88a8cbdb9f170a900ae49343f35a73ac233e400730b894ffaede5bf17523": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"ab59fc3cb79fddf79b8e80ac4560f44b91aa399a63441d1fee671a3db861793e": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"ad230b8d533fce950ed5a33a51a8b822679afd25e34b26b5ed2b86ca0fbaf8d5": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, you can't book a flight within the UK without approval: UK flights need director approval.\", \"quote\": \"Flights within the UK need director approval.\", \"passage\": \"P2\"}, {\"text\": \"Standard class rail is the default for all journeys.\", \"quote\": \"Standard class rail is the default for all journeys.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"ae4d0a6cb7b81701f8155961affc7bec3cefa3852e27a5b5a9025daffdce49fd": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Desk motors carry a 7-year warranty, which covers defects in materials and workmanship.\", \"quote\": \"Desk frames and motors carry a 7-year warranty.\", \"passage\": \"P1\"}, {\"text\": \"However, damage to the motors caused by exceeding the desk's load limit is not covered.\", \"quote\": \"Exceeding the load can damage the motors and is not covered by the warranty.\", \"passage\": \"P3\"}]}",
+"stop": "end"
+},
+"aeb190e8eaea1cef2f110111127aca48e4cae14f75362b693d539d99aeb71756": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"aec351fb8b4db5d3d4fe7631b469d4696f9c52bba3223e4277dec85136dee8d5": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"aeeeed9e1bf971813ea4f591037dd47de6ede47c4769a5b54d173d65495e2f6c": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The desk comes with a 5 mm hex key, included in the fixings bag (part FX-22).\", \"quote\": \"The fixings bag (part FX-22) holds sixteen M6 bolts, eight wood screws, a 5 mm hex key and two cable clips.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"b2d4afc9e5137358c017176198cd5f4fff42d43549ca5d136f9b73630c8ad7fa": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Yes, because the wardrobe weighs over 30 kg, it will be collected from your address for a fee of 25 pounds.\", \"quote\": \"For items over 30 kg we collect the return from the customer's address for a fee of 25 pounds.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"b307164f1c70a2ad4a3d5cf2c5f2f2c4b06f45fa0142ebe73997e0ef068bb91d": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"b3ae1f1d1279be686b7f7ad6fe5988222bfccbdd0c94acddfcfcb0bf95f9fe86": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, the AD-140's maximum evenly distributed load is 120 kg, so 150 kg exceeds the limit, and damage from exceeding the load is not covered by the warranty.\", \"quote\": \"The maximum evenly distributed load is 120 kg for the AD-140 and 140 kg for the AD-160. Exceeding the load can damage the motors and is not covered by the warranty.\", \"passage\": \"P1\"}, {\"text\": \"The E-41 code means a motor drew too much current, usually because the load was too high or the desk hit an obstacle.\", \"quote\": \"E-41 means one of the motors drew too much current, usually because the load is too high or the desk hit an obstacle.\", \"passage\": \"P2\"}, {\"text\": \"To reset it, remove weight from the desk, wait two minutes, then press and hold the down key until the desk reaches its lowest position.\", \"quote\": \"Remove weight from the desk, wait two minutes, then press and hold the down key until the desk reaches its lowest position and resets.\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"b3cd7a63cf6bc5c0f01fbc08cbaf398386e53c5b83fde442f84191f02386cc6d": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"b4c8e35e051c6a04b98e2019a4463177d09b468b66ebfcde9d83846bcd8d8f6f": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"b65360b26b43aa36e8dfeaf9fa171c85f72d9fa10948c29a8ac7e13b03db5549": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"b6dab562a5bc75729b7245341a89611862e15a018f4fef8886aa8b01015c0779": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"b6fbc191486dcc4336f1aa641c3428ed9105e66586e0d57a90b4ac6506a7ea8c": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"b81c9605c35a67efa56f1fb48b80afa6f99e27ffe6be073ba15f4d1a60091419": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"b9ad017e676c7cc6f740e5715bf834960d49cae538de69db14582cd7caeebd36": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"baaa059aa67fe5c134c8e7304604720be4dbc3e8d6a81654a1178d21b379f284": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"bcb5e065d2468ac6035df18db5a878cdca270987cfd9d36b775af8644d6c624a": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"bd04e857207910164836a7d4e0da60670738ba06fd05242b6785e514de502b82": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"bd204308fcba5b3e7ce6d74c63744f68eca45dca4ba1576773123b6b10fde336": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"be35342b9d839bff0d471f0d10ea8cd1317fa6f2f21475d5c74f01b5832442a8": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"c0539fb02ba790b422396580265c2cc6707ab490e2177f95a980dcfc3aa8ec38": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"c1c88a7e1dee870fa1b6ba47269931cecc158db32ae7b377b600446bb71a1126": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"A subject access request must be answered within one calendar month of receipt.\", \"quote\": \"A subject access request must be answered within one calendar month of receipt.\", \"passage\": \"P1\"}, {\"text\": \"The data protection lead logs the request and checks the person's identity before any data is released.\", \"quote\": \"The request is logged by the data protection lead, who checks the person's identity before any data is released.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"c268599297b16a4d4e8eb95e6e9e21a8f35e60101ad5ee4e187b3be809de8065": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"c49d77e228f35ff4714352c2b4bf54ac9f829a3bc52e2b9f99122eef6d00de6a": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"c4d1f4816964621f46b557de246ee2cb4afa74927d5ada4a589091360746ead3": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"c6bf78dd8839fbd1bcfba6855e3f8e5df0d4899efd015ce390d748f005b1737f": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"c7b3213c73e8a60f74b36e89afed00c28e77cc335730ab5ec1227c7389521f9d": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"c9a2e256d98bef7f9fd8624c7d9c14305be182261de68828e7694a838e20fb9a": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Hardware security keys are issued to administrators and finance staff, while everyone else uses the Authenticator app.\", \"quote\": \"Hardware security keys are issued to administrators and to finance staff; everyone else uses the Authenticator app.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"ca205d1db93ac0e016badc8f192e944752ad5c2a71aa03985bb82a532c20d7b3": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"ca3fb0f28de35c6515a9df236d099ce78496ecfcca78e24b6de26c15b6744c64": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"cad4332731c862e0a41cb5465d0a7e7ae837c0d09837a05cd0d6bf274be5a288": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"cbc18f42e8f0d394256100be589e5b8f1910fe6087d9f909d19e7288ac11d3da": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Carried-over days that are not taken by 31 March are lost.\", \"quote\": \"Carried days must be taken by 31 March, after which they are lost.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"ccc7907ab7a023433c35b4c725e4ffacb19d056941e64f89e5cab14485e65f51": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"cd4e14a5a77bfbf00674f9953ceae8645995c20497318e0c52813fd50aab23b9": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"A manager must answer a leave request within five working days.\", \"quote\": \"must answer within five working days\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"d0e2dbe743af47724a8dd46785c978cff102623266e4ce033130e06607aa69bf": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"d1899324e163a4d869352e237ee22bb25519ffd1db0929f3a3f8a92832b07507": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, standard delivery is only free on orders over 500 pounds; below that it costs 9.95 pounds.\", \"quote\": \"is free on orders over 500 pounds. Below that it costs 9.95 pounds.\", \"passage\": \"P2\"}, {\"text\": \"Standard delivery takes three to five working days.\", \"quote\": \"Standard delivery takes three to five working days\", \"passage\": \"P2\"}]}",
+"stop": "end"
+},
+"d1ae5149e9bdf52794520d56f58544d0351279bc16d15c0c69069e222a9eeb4c": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"d1b3f15883cac468f15f14bebb0638cbb6e0ce894e58bad6d44d114046413e33": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"d21acde35632fad61615857b24a5197866da9a31c621cb7726f94e85fe347f9c": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"dbbd62a9b8382417393e52ca2fe28753c46b9190a459114ab89fbe40103b4b5c": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"dbc7b7a21fd4dd55554789f40cf8c85e5f660780f19bc66c223dd1199d909e21": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"df5a717b280dba9c1baf07f7bab554790498e60a9651a7eb586ef440f91aa131": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"e066bdf3cddfd00c88439d6b300c10ddb65afc0c78e1dd2d47e143ac9adb3d29": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"e09355de6efbb757d3e27668a9ff6fc82dc4ac57961f74537e5741acb6ea1530": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No, a bank or card statement on its own won't be accepted; every expense claim needs an itemised receipt.\", \"quote\": \"Every claim needs an itemised receipt; a card statement alone is not accepted.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"e1be0c710e31494a35228f2d94401a8da134ed9a7b3451ef6dec1bd380425145": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"You need a doctor's note (a fit note) if you are off sick for more than seven calendar days.\", \"quote\": \"A medical certificate (a fit note) is required for absences of more than seven calendar days.\", \"passage\": \"P1\"}, {\"text\": \"For absences of up to seven calendar days, a self-certification form is enough.\", \"quote\": \"For absences of up to seven calendar days a self-certification form is enough.\", \"passage\": \"P1\"}, {\"text\": \"The company may also ask for a return-to-work meeting after any absence.\", \"quote\": \"The company may ask for a return-to-work meeting after any absence.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"e209f9f8f438bffd2017d1457546a34fe931846639257c5a91d79d5983e37c12": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"You can return an item you don't want within 30 days of delivery for a full refund, provided it is unused, in its original packaging and resellable.\", \"quote\": \"Customers may return any item within 30 days of delivery for a full refund, as long as it is unused, in its original packaging and in a resellable condition.\", \"passage\": \"P1\"}, {\"text\": \"Made-to-measure items are an exception and can only be returned if they are faulty.\", \"quote\": \"Made-to-measure items cannot be returned unless they are faulty.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"e4d266eececc035fb8c85ea4df21f135a0ec24a9ff3008e3d86227c897153152": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"e91a8751ce819ba5240d16c4de530eee5288f65572c24c683b5dde2ee46278e4": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"e984a5227e25128fa51fcb77e165dbb8ab14ffce62329c40fdde5ff603038fe0": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"edb0091e6f72747881ca98eafe4d7e691e644f98577c34ca16da52166dbc33bb": {
+"text": "{\"answerable\":false,\"sentences\":[]}",
+"stop": "end"
+},
+"ee251f800c85a4de7172dd7c0fd3519465fd6ca5dbffa39a21032db0426661da": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Employees with at least six months' service get full company sick pay for the first 20 working days of sickness in any rolling twelve-month period.\", \"quote\": \"Employees with at least six months' service receive full pay for the first 20 working days of sickness in any rolling twelve-month period\", \"passage\": \"P1\"}, {\"text\": \"After that, they receive half pay for the next 20 working days, and once that ends only statutory sick pay applies.\", \"quote\": \"and half pay for the next 20 working days. After that only statutory sick pay applies.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"ee4cf456c55b4c3579af4051fc134de1fda240a5d36cde5f4d041a7adab2f638": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"f049196986f480e6336d514860ee32dde35fa84a6efbe6df6ebb1f9335c147a7": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"f0501aaee8bce24e813f1bed9df0727f64acdf915575f3ff58e7a8d68cb9cda2": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Because the 25th is after the 20th, your claim won't go into the next monthly payroll; it will be paid the month after.\", \"quote\": \"Approved claims are paid with the next monthly payroll if they are approved by the 20th of the month. Claims approved later are paid the month after.\", \"passage\": \"P2\"}, {\"text\": \"Yes, a 300 pound claim is over the 250 pound threshold, so it also needs a budget holder's approval before it is paid.\", \"quote\": \"Claims over 250 pounds also need the approval of a budget holder before they are paid.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"f0936f8e3fb8a6155ed612187f6596f3cbd08137da97a35d0e36d757dfcd854b": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"f2584e8f3e8a4d80f2f96dfd400491d953c37268addfb981ca4967c9a8a58fdf": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"f3bfb9d489678d9fd13652ed58d49fb12d398d6c1bafef84a161aed5f8a5277c": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"f3d74b55dcdb12200524bdb26d19cb65ded812a9e076dc6bff1d88321d73aeb4": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"E-41 is a motor overload error: one of the motors drew too much current, usually because the load is too high or the desk hit an obstacle.\", \"quote\": \"E-41 means one of the motors drew too much current, usually because the load is too high or the desk hit an obstacle.\", \"passage\": \"P1\"}, {\"text\": \"To clear it, remove weight from the desk, wait two minutes, then press and hold the down key until the desk reaches its lowest position and resets.\", \"quote\": \"Remove weight from the desk, wait two minutes, then press and hold the down key until the desk reaches its lowest position and resets.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"f46f0a2bf71cf74d08bb18db02896007ed32f319fb10c1dd89d0f5f24cd4cd49": {
+"text": "{\"supported\": false}",
+"stop": "end"
+},
+"f70c2bad3ba24ea62b1f1e4e0ca92ff3d56f71a7e2e2016f5ab0e1ce752cba72": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The 160 cm desk uses cross rail part CR-160.\", \"quote\": \"CR-160 for the 160 cm desk\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"f7a1e6139f9330293c1202e481b9e14dbaecdfc045e417c613949787aec0bcb4": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"The AD-160 desk has a maximum evenly distributed load of 140 kg.\", \"quote\": \"The maximum evenly distributed load is 120 kg for the AD-140 and 140 kg for the AD-160.\", \"passage\": \"P1\"}, {\"text\": \"Going over this load can damage the motors, and such damage is not covered by the warranty.\", \"quote\": \"Exceeding the load can damage the motors and is not covered by the warranty.\", \"passage\": \"P1\"}]}",
+"stop": "end"
+},
+"f81afd7064ca702f341a8f2a924b363029cae6429ff8e837e0066cfa068e095b": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"fa0c23c59075ad3ee02a92a093b19bea3f2062f7ac8c7238fb182c1d1bc0ca2f": {
+"text": "{\"answerable\": false, \"sentences\": []}",
+"stop": "end"
+},
+"fa9969f2455fa0551e65f3eab8689dcea67b906345a2634cfa8092f8fc24c4c7": {
+"text": "{\"supported\": true}",
+"stop": "end"
+},
+"fc21967166ff8ef2be346fb1dddbb8f188d53160f2762ecb8137fdecaddd5c29": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"Policy DP-01 is Northwind Furniture Ltd.'s data protection policy, currently at version 5 (2026).\", \"quote\": \"Northwind Furniture Ltd. Policy DP-01, version 5, 2026.\", \"passage\": \"P1\"}, {\"text\": \"It covers customer data: the company keeps customers' names, addresses, phone numbers, email addresses and order history.\", \"quote\": \"We keep customers' names, addresses, phone numbers, email addresses and order history.\", \"passage\": \"P4\"}, {\"text\": \"Card details are held only by the payment provider, never on the company's own systems.\", \"quote\": \"Card details are held only by our payment provider and never on our own systems.\", \"passage\": \"P4\"}]}",
+"stop": "end"
+},
+"feeddab9fa145106f6901411c832f407c06d6ba6d4d9c03a1f2b7c9bbbc5e60b": {
+"text": "{\"answerable\": true, \"sentences\": [{\"text\": \"No — the claim that passwords can be shared with IT support by email is false and was a phishing attempt.\", \"quote\": \"This is false. IT staff will never ask for a password.\", \"passage\": \"P1\"}, {\"text\": \"If you think you've fallen for a phishing email, report it through the Report Phish button or to security@northwind.example within 30 minutes.\", \"quote\": \"must report it through the Report Phish button or to security@northwind.example within 30 minutes\", \"passage\": \"P3\"}]}",
+"stop": "end"
+}
+}

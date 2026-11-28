@@ -5,6 +5,7 @@
     cited-answers gate --baseline results/baseline.json --current results/run.json
     cited-answers experiments [--out results/experiments.json]
     cited-answers serve [--port 8060] [--host 0.0.0.0] [--corpus FOLDER] [--uploads] [--groups-header X-Forwarded-Groups]
+    cited-answers replay [--out _site]      the recorded runs in replay/data as static pages; no model is called
 
 Settings: --embedder hashing|openai:MODEL|gemini:MODEL|openrouter:MODEL|local:MODEL,
 --rerank none|overlap|local:MODEL, --answerer extractive|PROVIDER:MODEL (default extractive,
@@ -66,7 +67,8 @@ class Settings:
         return f"{self.mode} · {self.size} tokens · rerank {self.rerank} · top {self.send} · {self.embedder} · {self.answerer}"
 
 
-def build(s: Settings, corpus: Path = CORPUS):
+def build_search(s: Settings, corpus: Path = CORPUS):
+    """The index and the search, with no model for answering or judging: store, embedder, re-ranker, index report."""
     from .embed import make_embedder
     from .store import MemoryStore, PgStore
 
@@ -74,6 +76,11 @@ def build(s: Settings, corpus: Path = CORPUS):
     store = PgStore(s.dsn, embedder.dims) if s.store == "postgres" else MemoryStore()
     report = index(corpus, store, embedder, s.size)
     reranker = {"none": NoRerank(), "overlap": OverlapRerank()}.get(s.rerank) or CrossEncoderRerank(s.rerank.split(":", 1)[1])
+    return store, embedder, reranker, report
+
+
+def build(s: Settings, corpus: Path = CORPUS):
+    store, embedder, reranker, report = build_search(s, corpus)
     if s.answerer == "extractive":
         from .extractive import extractive_llm
 
@@ -225,7 +232,19 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--user-header", default=os.environ.get("CITED_ANSWERS_USER_HEADER", ""),
                     help="the header that names the user, shown in the page header (X-Forwarded-Email; or CITED_ANSWERS_USER_HEADER)")
     settings_args(sv)
+    rp = sub.add_parser("replay", help="render the recorded runs in replay/data as a static site; no model is called")
+    rp.add_argument("--out", type=Path, default=Path("_site"))
+    rp.add_argument("--data", type=Path, default=Path("replay/data"))
     args = p.parse_args(argv)
+    if args.command == "replay":
+        from .replay import build_site, check_site
+
+        pages = build_site(args.data, args.out)
+        problems = check_site(args.out)
+        print(f"{len(pages)} pages in {args.out}")
+        for line in problems:
+            print(line, file=sys.stderr)
+        return 1 if problems else 0
     s = Settings(**{f: getattr(args, f) for f in asdict(Settings()) if hasattr(args, f)})
 
     if args.command == "ask":

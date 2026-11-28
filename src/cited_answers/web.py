@@ -1,4 +1,8 @@
-"""The pages: an answer as a short news item with its clippings, and the scores as an agate table."""
+"""The pages: an answer as a short news item with its clippings, and the scores as an agate table.
+
+The pages are built by plain functions that take a `Links`: where a page links to. The server uses its routes
+(`Links`); the replay (replay.py) passes relative file paths, so the same code renders the static site.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,7 @@ import re
 import threading
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -24,14 +29,40 @@ STATIC = Path(__file__).with_name("static")
 e = html.escape
 
 
-def shell(title: str, body: str, engines: str = "", viewer: str = "") -> str:
+class Links:
+    """Where the pages link to: the server's routes. Every method returns a URL, not yet escaped for HTML."""
+
+    def static(self, name: str) -> str:
+        return f"/static/{name}"
+
+    def home(self) -> str:
+        return "/"
+
+    def ask(self, question: str) -> str:
+        return f"/?q={quote_plus(question)}"
+
+    def documents(self) -> str:
+        return "/documents"
+
+    def document(self, name: str, start: int | None = None, end: int | None = None) -> str:
+        """A document in the reader; with `start` and `end`, those characters marked and scrolled to."""
+        return f"/documents/{quote(name)}" + (f"?from={start}&to={end}#quote" if start is not None and end is not None else "")
+
+    def scores(self) -> str:
+        return "/scores"
+
+
+LINKS = Links()
+
+
+def shell(title: str, body: str, engines: str = "", viewer: str = "", links: Links = LINKS, top: str = "") -> str:
+    """A whole page: the masthead, with the engines in use, then `body`. `top` goes above the masthead."""
     line = f'<p class="engines">{e(engines)}</p>' if engines else ""
     line += f'<p class="viewer">{e(viewer)}</p>' if viewer else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400;0,500;0,700;1,400&family=Sofia+Sans+Condensed:wght@400;600&display=swap">
-<link rel="stylesheet" href="/static/agate.css"></head><body>
-<header class="mast"><a href="/">Ask the documents</a><a href="/documents">Documents</a><a href="/scores">Scores</a>{line}</header>{body}</body></html>"""
+<title>{e(title)}</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="{e(links.static('agate.css'))}"></head><body>{top}
+<header class="mast"><a href="{e(links.home())}">Ask the documents</a><a href="{e(links.documents())}">Documents</a><a href="{e(links.scores())}">Scores</a>{line}</header>{body}</body></html>"""
 
 
 def nice_date(iso: str | None) -> str:
@@ -42,7 +73,7 @@ def nice_date(iso: str | None) -> str:
     return f"{d.day} {d:%B %Y}"
 
 
-def status_line(meta, documents: dict) -> str:
+def status_line(meta, documents: dict, links: Links = LINKS) -> str:
     """For an outdated document: its status, when it was in effect, and a link to what replaces it. Empty for a current one."""
     if not meta.outdated:
         return ""
@@ -50,7 +81,7 @@ def status_line(meta, documents: dict) -> str:
     bits = [f"in effect from {e(nice_date(meta.effective))}"] if meta.effective else []
     if meta.superseded_by:
         d = documents.get(meta.superseded_by)
-        bits.append("replaced by " + (f'<a href="/documents/{e(meta.superseded_by)}">{e(d.title)}</a>' if d else e(meta.superseded_by)))
+        bits.append("replaced by " + (f'<a href="{e(links.document(meta.superseded_by))}">{e(d.title)}</a>' if d else e(meta.superseded_by)))
     return out + (" " + ", ".join(bits) if bits else "")
 
 
@@ -58,7 +89,37 @@ def status_json(meta) -> dict[str, Any]:
     return {"status": meta.label, "effective": meta.effective, "superseded_by": meta.superseded_by}
 
 
-def answer_page(question: str, reply, store, documents: dict | None = None) -> str:
+def where(p) -> str:
+    """A passage's place, as a clipping names it: "IT security standard › Passwords"."""
+    return f'{p.title} › {p.section.split(" > ", 1)[-1]}'
+
+
+MATCHES = {"exact": "exact match in passage ✓", "normalised": "match in passage after normalising quotes and spaces ✓"}
+
+
+def clipping(s, store, documents: dict, links: Links, removed: bool = False) -> str:
+    """One sentence and its quote, with where the quote is, how it matched, the support verdict and a link to it in place."""
+    p = store.passage(s.passage_id) if s.passage_id else None
+    text = f'<b class="stamp">Removed</b> <del>{e(s.text)}</del>' if removed else e(s.text)
+    if p is None or not s.located.found:
+        src = f'<span class="src">{e(where(p))}</span> · ' if p else ""
+        return (f'<p class="sentence">{text}</p><blockquote class="clip"><p>{e(s.quote)}</p><footer>{src}<span class="check">'
+                f'quote not found in the passage {e(s.passage_label or "named")} ✗</span></footer></blockquote>')
+    check = MATCHES.get(s.located.how, f"close match in passage ({s.located.score:.0f}%) ✓" if s.located.how == "fuzzy" else s.located.how)
+    support = (" · the judge gave no verdict on support" if s.supported is None else
+               (" · supports the sentence ✓" if s.supported else " · does not support the sentence ✗"))
+    stale = status_line(p.meta, documents, links)
+    stale = f'<p class="status">{stale}</p>' if stale else ""
+    href = links.document(p.document, p.start + s.located.start, p.start + s.located.end)
+    return (f'<p class="sentence">{text}</p><blockquote class="clip">{stale}<p>{e(s.quote)}</p>'
+            f'<footer><span class="src">{e(where(p))}</span> · <span class="check">{e(check)}{e(support)}</span> · '
+            f'<a href="{e(href)}">in the document</a></footer></blockquote>')
+
+
+def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS, show_removed: bool = False,
+                show_trace: bool = False) -> str:
+    """The answer: each sentence with its clipping, or a plain "not covered"; the sentences the checks removed, under a
+    note that says why (open with `show_removed`); and how the passages were found (open with `show_trace`)."""
     documents = documents or {}
     a = reply.answer
     parts = [f'<article class="item"><h1>{e(question)}</h1>']
@@ -73,35 +134,29 @@ def answer_page(question: str, reply, store, documents: dict | None = None) -> s
             parts.append('<p class="note">An answer was written, but none of its quotes were found in the passages it named, so it was withdrawn.</p>')
         parts.append('<h2 class="near">Nearest passages, not used</h2><ul class="near">')
         for p in reply.passages[:3]:
-            parts.append(f'<li><span class="src">{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</span> {e(p.text[:220])}…</li>')
+            parts.append(f'<li><span class="src">{e(where(p))}</span> {e(p.text[:220])}…</li>')
         parts.append("</ul>")
     for s in a.sentences:
-        p = store.passage(s.passage_id)
-        check = {"exact": "exact match in passage ✓", "normalised": "match in passage after normalising quotes and spaces ✓",
-                 "fuzzy": f"close match in passage ({s.located.score:.0f}%) ✓"}.get(s.located.how, s.located.how)
-        support = (" · the judge gave no verdict on support" if s.supported is None else
-                   (" · supports the sentence ✓" if s.supported else " · does not support the sentence ✗"))
-        stale = status_line(p.meta, documents)
-        stale = f'<p class="status">{stale}</p>' if stale else ""
-        parts.append(f'<p class="sentence">{e(s.text)}</p><blockquote class="clip">{stale}<p>{e(s.quote)}</p>'
-                     f'<footer><span class="src">{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</span> · '
-                     f'<span class="check">{e(check)}{e(support)}</span> · '
-                     f'<a href="/documents/{e(p.document)}?from={p.start + s.located.start}&to={p.start + s.located.end}#quote">in the document</a></footer></blockquote>')
-    if a.dropped:
-        parts.append(f'<p class="note">{len(a.dropped)} sentence{"s" if len(a.dropped) > 1 else ""} removed: '
-                     f'{"its quote was" if len(a.dropped) == 1 else "their quotes were"} not found in the passage named.</p>')
-    if a.unsupported:
-        n = len(a.unsupported)
-        parts.append(f'<p class="note">{n} sentence{"s" if n > 1 else ""} removed: the support check found that '
-                     f'{"its quote does" if n == 1 else "their quotes do"} not say what {"it claims" if n == 1 else "they claim"}.</p>')
+        parts.append(clipping(s, store, documents, links))
+    for removed, why in ((a.dropped, ("its quote was", "their quotes were", "not found in the passage named")),
+                         (a.unsupported, ("the support check found that its quote does", "the support check found that their quotes do",
+                                          None))):
+        if not removed:
+            continue
+        n = len(removed)
+        reason = (f'{why[0] if n == 1 else why[1]} {why[2]}' if why[2] else
+                  f'{why[0] if n == 1 else why[1]} not say what {"it claims" if n == 1 else "they claim"}')
+        parts.append(f'<details class="removed"{" open" if show_removed else ""}><summary class="note">{n} sentence{"s" if n > 1 else ""} '
+                     f'removed: {reason}.</summary>{"".join(clipping(s, store, documents, links, removed=True) for s in removed)}</details>')
     t = reply.trace
     cited = {s.passage_id for s in a.sentences}
-    parts.append('<details class="trace"><summary>How these passages were found</summary><table class="agate"><thead><tr>'
+    parts.append(f'<details class="trace"{" open" if show_trace else ""}><summary>How these passages were found</summary>'
+                 '<table class="agate"><thead><tr>'
                  '<th>Passage</th><th class="n">By meaning</th><th class="n">By words</th><th class="n">Fused</th><th class="n">Re-ranked</th><th>Used</th></tr></thead><tbody>')
     rank = lambda lst, pid: str(lst.index(pid) + 1) if pid in lst else "–"  # noqa: E731
     for pid in t.sent:
         p = store.passage(pid)
-        parts.append(f'<tr id="{e(pid)}"><td>{e(p.title)} › {e(p.section.split(" > ", 1)[-1])}</td><td class="n">{rank(t.by_meaning, pid)}</td>'
+        parts.append(f'<tr id="{e(pid)}"><td>{e(where(p))}</td><td class="n">{rank(t.by_meaning, pid)}</td>'
                      f'<td class="n">{rank(t.by_words, pid)}</td><td class="n">{rank(t.fused, pid)}</td><td class="n">{rank(t.reranked, pid)}</td>'
                      f'<td>{"cited" if pid in cited else "sent, not cited"}'
                      f'{"; moved above an older version of its section" if pid in t.promoted else ""}</td></tr>')
@@ -115,30 +170,39 @@ COLUMNS = [("setup", [("embedder", "Embedder"), ("mode", "Search"), ("size", "To
                        ("quote_validity_before_check", "Quotes valid"), ("citation_support", "Supported")])]
 
 
-def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the question set", note: str = "") -> str:
+def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the question set", note: str = "",
+                setup: list[tuple[str, str]] | None = None) -> str:
+    """Experiments as an agate table, each compared with the first. `setup` picks the settings shown (key, heading)."""
     if not experiments:
         return '<article class="item"><h1>Scores</h1><p>No experiments yet. Run <code>cited-answers experiments</code>.</p></article>'
+    columns = [("setup", setup), *COLUMNS[1:]] if setup else COLUMNS
     limits = limits_for(experiments[0])["scores"]
     base = experiments[0]["summary"]
-    head1 = "".join(f'<th colspan="{len(cols)}" class="group">{g}</th>' for g, cols in COLUMNS)
-    head2 = "".join(f'<th class="{"n" if g != "setup" else ""}">{e(label)}</th>' for g, cols in COLUMNS for _, label in cols)
+    head1 = "".join(f'<th colspan="{len(cols)}" class="group">{g}</th>' for g, cols in columns)
+
+    def cls(g: str, j: int, *more: str) -> str:
+        """A score cell's classes: numbers align right, and the first column of a group carries the group's rule."""
+        names = [n for n in ("n" if g != "setup" else "", "g" if j == 0 and g != "setup" else "", *more) if n]
+        return f' class="{" ".join(names)}"' if names else ""
+
+    head2 = "".join(f'<th{cls(g, j)}>{e(label)}</th>' for g, cols in columns for j, (_, label) in enumerate(cols))
     rows = []
     for i, x in enumerate(experiments):
         cells = []
-        for g, cols in COLUMNS:
-            for key, _ in cols:
+        for g, cols in columns:
+            for j, (key, _) in enumerate(cols):
                 if g == "setup":
                     cells.append(f"<td>{e(str(x['settings'][key]))}</td>")
                     continue
                 v, b = x["summary"].get(key), base.get(key)
                 if v is None:
-                    cells.append('<td class="n">–</td>')
+                    cells.append(f'<td{cls(g, j)}>–</td>')
                     continue
                 rule = limits.get(key, {})
                 below = ("min" in rule and v < rule["min"]) or ("max" in rule and v > rule["max"])
                 delta = "" if i == 0 or b is None or abs(v - b) < 1e-9 else (
                     f' <span class="{"better" if (v > b) == HIGHER_IS_BETTER.get(key, True) else "worse"}">{"▲" if v > b else "▼"}{abs(v - b) * 100:.1f}</span>')
-                cells.append(f'<td class="n{" below" if below else ""}">{v * 100:.1f}{delta}{"<small> below limit</small>" if below else ""}</td>')
+                cells.append(f'<td{cls(g, j, "below" if below else "")}>{v * 100:.1f}{delta}{"<small> below limit</small>" if below else ""}</td>')
         rows.append(f'<tr class="{"base" if i == 0 else ""}"><th scope="row">{e(x["name"])}</th>{"".join(cells)}</tr>')
     def limit_text(key: str) -> str:
         rule = limits.get(key, {})
@@ -148,7 +212,8 @@ def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the q
             return f"≤ {rule['max'] * 100:.0f}"
         return ""
 
-    limit_row = "".join("<td></td>" if g == "setup" else f'<td class="n">{limit_text(k)}</td>' for g, cols in COLUMNS for k, _ in cols)
+    limit_row = "".join("<td></td>" if g == "setup" else f'<td{cls(g, j)}>{limit_text(k)}</td>'
+                        for g, cols in columns for j, (k, _) in enumerate(cols))
     return (f'<article class="wide"><h1>{e(title)}</h1><p class="dek">{e(str(base.get("questions")))} questions; each score in percent. '
             f'Arrows compare with the baseline; a cell past its limit is inverted.{(" " + e(note)) if note else ""}</p>'
             f'<table class="agate scores"><thead><tr><th></th>{head1}</tr><tr><th>Experiment</th>{head2}</tr></thead>'
@@ -198,6 +263,37 @@ def render_document(text: str, start: int | None, end: int | None, begin: int = 
         else:
             out.append(f"<p>{marked(body, b0)}</p>")
     return "".join(out)
+
+
+def ask_form(q: str = "", links: Links = LINKS, off: str = "") -> str:
+    """The question box. With `off` (a sentence of HTML), it is shown disabled, with that sentence under it."""
+    dis = " disabled" if off else ""
+    return (f'<form class="ask" action="{e(links.home())}"><label for="q">Ask the documents</label>'
+            f'<input id="q" name="q" value="{e(q)}" autocomplete="off" required{dis}><button{dis}>Ask</button>'
+            + (f'<p class="hint off">{off}</p>' if off else "") + "</form>")
+
+
+def documents_table(docs_seen: dict, counts: dict, links: Links = LINKS) -> str:
+    """The documents a user may read: title, file, status, who can read it and how many passages it was split into."""
+    rows = "".join(f'<tr><td><a href="{e(links.document(n))}">{e(d.title)}</a></td><td class="src">{e(n)}</td>'
+                   f'<td class="status">{status_line(d.meta, docs_seen, links) or "current"}</td>'
+                   f'<td class="src">{e(", ".join(d.meta.access)) if d.meta.access is not None else "everyone"}</td>'
+                   f'<td class="n">{counts.get(n, "–")}</td></tr>' for n, d in sorted(docs_seen.items()))
+    return (f'<table class="agate"><thead><tr><th>Document</th><th>File</th><th>Status</th><th>Who can read it</th>'
+            f'<th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>')
+
+
+def document_body(d, start: int | None, end: int | None, docs_seen: dict, links: Links = LINKS) -> str:
+    """One document in the reader, the characters from `start` to `end` marked; an out-of-date one says so at the top."""
+    stale = status_line(d.meta, docs_seen, links)
+    head = (f'<p class="notice status">{stale}. Answers quote it only when asked about this version, and say so.</p>' if stale else
+            f'<p class="hint">In effect from {e(nice_date(d.meta.effective))}.</p>' if d.meta.effective else "")
+    if d.meta.access is not None:
+        head += f'<p class="hint">Readable by: {e(", ".join(d.meta.access))}.</p>'
+    if d.pages:
+        head += '<p class="hint">Text extracted from the PDF, page by page; layout, tables and pictures are not kept.</p>'
+    text = render_pdf(d, start, end) if d.pages else render_document(d.text, start, end, d.body_start)
+    return f'<article class="item doc">{head}{text}</article>'
 
 
 def engines_line(settings) -> str:
@@ -274,7 +370,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         return f"{'Signed in as ' + v.user + ' · ' if v.user else ''}groups: {', '.join(sorted(v.groups))}"
 
     def page(title: str, body: str, v: Viewer) -> str:
-        return shell(title, body, line, viewer_text(v))
+        return shell(title, body, line, viewer_text(v), LINKS)
 
     def visible(v: Viewer) -> dict:
         return {n: d for n, d in documents.items() if v.can_see(d.meta)}
@@ -329,11 +425,10 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     def home(request: Request, q: str = Query("")) -> str:
         v = viewer_of(request)
         docs_seen = visible(v)
-        form = (f'<form class="ask" action="/"><label for="q">Ask the documents</label>'
-                f'<input id="q" name="q" value="{e(q)}" autocomplete="off" required><button>Ask</button></form>')
+        form = ask_form(q)
         if not q.strip():
-            examples = "".join(f'<li><a href="/?q={html.escape(x, quote=True)}">{e(x)}</a></li>' for x in EXAMPLES)
-            docs = "".join(f'<li><a href="/documents/{e(n)}">{e(d.title)}</a></li>' for n, d in sorted(docs_seen.items()))
+            examples = "".join(f'<li><a href="{e(LINKS.ask(x))}">{e(x)}</a></li>' for x in EXAMPLES)
+            docs = "".join(f'<li><a href="{e(LINKS.document(n))}">{e(d.title)}</a></li>' for n, d in sorted(docs_seen.items()))
             intro = (f'<article class="item intro"><p class="dek">Answers from {len(docs_seen)} company documents. Every sentence quotes the '
                      f'passage it rests on, the quote is checked in code, and a question the documents do not cover gets a plain no.</p>'
                      f'<h2 class="near">Try</h2><ul class="examples">{examples}</ul>'
@@ -345,11 +440,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     def document_list(request: Request, added: str = Query(""), refused: str = Query("")) -> str:
         v = viewer_of(request)
         docs_seen = visible(v)
-        counts = store.passage_counts()
-        rows = "".join(f'<tr><td><a href="/documents/{e(n)}">{e(d.title)}</a></td><td class="src">{e(n)}</td>'
-                       f'<td class="status">{status_line(d.meta, docs_seen) or "current"}</td>'
-                       f'<td class="src">{e(", ".join(d.meta.access)) if d.meta.access is not None else "everyone"}</td>'
-                       f'<td class="n">{counts.get(n, "–")}</td></tr>' for n, d in sorted(docs_seen.items()))
+        table = documents_table(docs_seen, store.passage_counts())
         if groups_header:  # the names of documents that failed could belong to restricted ones
             failed = (f'<p class="hint">{len(report.not_indexed)} file{"s" if len(report.not_indexed) > 1 else ""} could not be '
                       f'indexed; the server log says which and why.</p>' if report.not_indexed else "")
@@ -362,9 +453,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         if refused:
             notes += f'<p class="notice refused">Not added: {e(refused)}.</p>'
         form = upload_form(v)
-        body = (f'<article class="item"><h1>The documents</h1>{notes}<table class="agate"><thead><tr><th>Document</th><th>File</th>'
-                f'<th>Status</th><th>Who can read it</th><th class="n">Passages</th></tr></thead><tbody>{rows}</tbody></table>'
-                + failed + form + "</article>")
+        body = f'<article class="item"><h1>The documents</h1>{notes}{table}{failed}{form}</article>'
         return page("The documents", body, v)
 
     @api.post("/documents", response_model=None)
@@ -426,15 +515,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         d = documents.get(name)
         if d is None or not v.can_see(d.meta):  # the same answer either way, so a hidden name is not confirmed
             raise HTTPException(404, "no such document")
-        stale = status_line(d.meta, visible(v))
-        head = (f'<p class="notice status">{stale}. Answers quote it only when asked about this version, and say so.</p>' if stale else
-                f'<p class="hint">In effect from {e(nice_date(d.meta.effective))}.</p>' if d.meta.effective else "")
-        if d.meta.access is not None:
-            head += f'<p class="hint">Readable by: {e(", ".join(d.meta.access))}.</p>'
-        if d.pages:
-            head += f'<p class="hint">Text extracted from the PDF, page by page; layout, tables and pictures are not kept.</p>'
-        text = render_pdf(d, start, end) if d.pages else render_document(d.text, start, end, d.body_start)
-        return page(d.title, f'<article class="item doc">{head}{text}</article>', v)
+        return page(d.title, document_body(d, start, end, visible(v)), v)
 
     @api.get("/api/ask")
     def api_ask(request: Request, q: str = Query(..., min_length=1)) -> dict[str, Any]:
