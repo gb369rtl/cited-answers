@@ -14,7 +14,7 @@ wheels/
 .ruff_cache/
 
 # Local data and measurement output
-data/
+/data/
 models/
 results/
 
@@ -22,3 +22,6 @@ results/
 .env
 .env.*
 !.env.example
+
+# The replay site, built by `cited-answers replay`
+/_site/

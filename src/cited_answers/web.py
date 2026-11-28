@@ -116,9 +116,10 @@ def clipping(s, store, documents: dict, links: Links, removed: bool = False) -> 
             f'<a href="{e(href)}">in the document</a></footer></blockquote>')
 
 
-def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS, show_removed: bool = False) -> str:
+def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS, show_removed: bool = False,
+                show_trace: bool = False) -> str:
     """The answer: each sentence with its clipping, or a plain "not covered"; the sentences the checks removed, under a
-    note that says why (open with `show_removed`); and how the passages were found."""
+    note that says why (open with `show_removed`); and how the passages were found (open with `show_trace`)."""
     documents = documents or {}
     a = reply.answer
     parts = [f'<article class="item"><h1>{e(question)}</h1>']
@@ -149,7 +150,8 @@ def answer_page(question: str, reply, store, documents: dict | None = None, link
                      f'removed: {reason}.</summary>{"".join(clipping(s, store, documents, links, removed=True) for s in removed)}</details>')
     t = reply.trace
     cited = {s.passage_id for s in a.sentences}
-    parts.append('<details class="trace"><summary>How these passages were found</summary><table class="agate"><thead><tr>'
+    parts.append(f'<details class="trace"{" open" if show_trace else ""}><summary>How these passages were found</summary>'
+                 '<table class="agate"><thead><tr>'
                  '<th>Passage</th><th class="n">By meaning</th><th class="n">By words</th><th class="n">Fused</th><th class="n">Re-ranked</th><th>Used</th></tr></thead><tbody>')
     rank = lambda lst, pid: str(lst.index(pid) + 1) if pid in lst else "–"  # noqa: E731
     for pid in t.sent:
