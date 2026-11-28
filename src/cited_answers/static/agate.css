@@ -1,4 +1,8 @@
 /* Agate: a newspaper data desk. Answers are short news items with their clippings; scores are agate tables. */
+/* The two faces, served from here (Latin subsets, SIL Open Font License 1.1; licences beside the files). */
+@font-face { font-family: "Libre Franklin"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("fonts/LibreFranklin-latin.woff2") format("woff2"); }
+@font-face { font-family: "Libre Franklin"; font-style: italic; font-weight: 400; font-display: swap; src: url("fonts/LibreFranklin-Italic-latin.woff2") format("woff2"); }
+@font-face { font-family: "Sofia Sans Condensed"; font-style: normal; font-weight: 400 600; font-display: swap; src: url("fonts/SofiaSansCondensed-latin.woff2") format("woff2"); }
 :root {
   --ground: #FFFFFF; --band: #F1F1EF;
   --ink: #121212; --ink-2: #4A4A48;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -58,6 +59,16 @@ def test_a_clipping_links_to_its_document_with_the_quote_marked(client):
 def test_missing_document_is_a_404_and_an_empty_question_is_refused(client):
     assert client.get("/documents/nope.md").status_code == 404
     assert client.get("/api/ask", params={"q": ""}).status_code == 422
+
+
+def test_the_fonts_are_served_by_the_app_not_fetched_from_a_font_host(client):
+    page = client.get("/").text
+    assert "googleapis" not in page and "gstatic" not in page
+    css = client.get("/static/agate.css").text
+    for font in re.findall(r'url\("(fonts/[^"]+)"\)', css):
+        r = client.get("/static/" + font)
+        assert r.status_code == 200 and r.content[:4] == b"wOF2"
+    assert css.count("@font-face") == 3
 
 
 def test_health_and_documents_report_the_same_index(client):

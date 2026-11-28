@@ -28,8 +28,7 @@ def shell(title: str, body: str, engines: str = "", viewer: str = "") -> str:
     line = f'<p class="engines">{e(engines)}</p>' if engines else ""
     line += f'<p class="viewer">{e(viewer)}</p>' if viewer else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400;0,500;0,700;1,400&family=Sofia+Sans+Condensed:wght@400;600&display=swap">
+<title>{e(title)}</title><link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/agate.css"></head><body>
 <header class="mast"><a href="/">Ask the documents</a><a href="/documents">Documents</a><a href="/scores">Scores</a>{line}</header>{body}</body></html>"""
 
