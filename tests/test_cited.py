@@ -290,3 +290,15 @@ def test_the_judge_is_told_an_outdated_passages_status_as_the_answerer_was():
     a = Answer("answered", [Sentence("Under the archived policy it was 25 days.", archived.text[:40], "P1", archived.id, Located(True, "exact"))])
     check_support(a, judge, "How much leave did the 2024 policy give?", {archived.id: archived}, on_unsupported="drop")
     assert status_tag(archived).strip() in judge.requests[0].messages[0].text
+
+
+
+def test_the_measured_default_run_passes_the_model_floors():
+    """Run D of 2026-11-27 (84 questions, Claude Opus 5.5, unsupported sentences dropped, the default search), scored
+    against itself: the floors must not fail the configuration the project ships with."""
+    d = {"settings": {"answerer": "anthropic:claude-opus-5-5"}, "rows": [{"id": "q1", "gold_in_6": True}],
+         "summary": {"recall_at_6": 0.9437, "recall_at_20_before_rerank": 0.9859, "mrr": 0.8373, "correct_rate": 0.831,
+                     "correct_not_covered_rate": 1.0, "false_not_covered_rate": 0.0704, "quote_validity_before_check": 1.0,
+                     "citation_support": 0.8974}}
+    ok, report = compare(d, d)
+    assert ok, report
