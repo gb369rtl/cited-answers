@@ -97,10 +97,10 @@ def where(p) -> str:
 MATCHES = {"exact": "exact match in passage ✓", "normalised": "match in passage after normalising quotes and spaces ✓"}
 
 
-def clipping(s, store, documents: dict, links: Links) -> str:
+def clipping(s, store, documents: dict, links: Links, removed: bool = False) -> str:
     """One sentence and its quote, with where the quote is, how it matched, the support verdict and a link to it in place."""
     p = store.passage(s.passage_id) if s.passage_id else None
-    text = e(s.text)
+    text = f'<b class="stamp">Removed</b> <del>{e(s.text)}</del>' if removed else e(s.text)
     if p is None or not s.located.found:
         src = f'<span class="src">{e(where(p))}</span> · ' if p else ""
         return (f'<p class="sentence">{text}</p><blockquote class="clip"><p>{e(s.quote)}</p><footer>{src}<span class="check">'
@@ -116,9 +116,9 @@ def clipping(s, store, documents: dict, links: Links) -> str:
             f'<a href="{e(href)}">in the document</a></footer></blockquote>')
 
 
-def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS) -> str:
-    """The answer: each sentence with its clipping, or a plain "not covered"; how many sentences the checks removed; and
-    how the passages were found."""
+def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS, show_removed: bool = False) -> str:
+    """The answer: each sentence with its clipping, or a plain "not covered"; the sentences the checks removed, under a
+    note that says why (open with `show_removed`); and how the passages were found."""
     documents = documents or {}
     a = reply.answer
     parts = [f'<article class="item"><h1>{e(question)}</h1>']
@@ -137,13 +137,16 @@ def answer_page(question: str, reply, store, documents: dict | None = None, link
         parts.append("</ul>")
     for s in a.sentences:
         parts.append(clipping(s, store, documents, links))
-    if a.dropped:
-        parts.append(f'<p class="note">{len(a.dropped)} sentence{"s" if len(a.dropped) > 1 else ""} removed: '
-                     f'{"its quote was" if len(a.dropped) == 1 else "their quotes were"} not found in the passage named.</p>')
-    if a.unsupported:
-        n = len(a.unsupported)
-        parts.append(f'<p class="note">{n} sentence{"s" if n > 1 else ""} removed: the support check found that '
-                     f'{"its quote does" if n == 1 else "their quotes do"} not say what {"it claims" if n == 1 else "they claim"}.</p>')
+    for removed, why in ((a.dropped, ("its quote was", "their quotes were", "not found in the passage named")),
+                         (a.unsupported, ("the support check found that its quote does", "the support check found that their quotes do",
+                                          None))):
+        if not removed:
+            continue
+        n = len(removed)
+        reason = (f'{why[0] if n == 1 else why[1]} {why[2]}' if why[2] else
+                  f'{why[0] if n == 1 else why[1]} not say what {"it claims" if n == 1 else "they claim"}')
+        parts.append(f'<details class="removed"{" open" if show_removed else ""}><summary class="note">{n} sentence{"s" if n > 1 else ""} '
+                     f'removed: {reason}.</summary>{"".join(clipping(s, store, documents, links, removed=True) for s in removed)}</details>')
     t = reply.trace
     cited = {s.passage_id for s in a.sentences}
     parts.append('<details class="trace"><summary>How these passages were found</summary><table class="agate"><thead><tr>'

@@ -214,3 +214,13 @@ def test_compose_passes_the_upload_token_through_from_the_shell():
 
     env = yaml.safe_load((CORPUS.parent / "compose.yaml").read_text(encoding="utf-8"))["services"]["app"]["environment"]
     assert env["CITED_ANSWERS_UPLOADS"] == "1" and env["CITED_ANSWERS_UPLOAD_TOKEN"] == "${CITED_ANSWERS_UPLOAD_TOKEN:-}"
+
+
+def test_a_removed_sentence_is_listed_with_its_quote_why_and_place(monkeypatch, tmp_path):
+    c = TestClient(app(_with_judge(monkeypatch, lambda r: "false"), tmp_path))
+    page = c.get("/", params={"q": "How long must passwords be?"}).text
+    removed = page.split('<details class="removed">', 1)[1].split("</details>", 1)[0]
+    assert "1 sentence removed: the support check found that its quote does not say what it claims." in removed
+    assert "<del>Passwords must be at least 14 characters long.</del>" in removed and "does not support the sentence ✗" in removed
+    link = removed.split('href="/documents/', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+    assert '<mark id="quote">Passwords must be at least 14 characters long.</mark>' in c.get("/documents/" + link).text

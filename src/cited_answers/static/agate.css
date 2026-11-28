@@ -42,6 +42,10 @@ td.status { white-space: normal; }
 .note { color: var(--ink-2); font-size: 14px; }
 h2.near { font: 600 13px var(--agate); color: var(--ink-2); margin: 16px 0 4px; }
 ul.near { padding-left: 18px; color: var(--ink-2); font-size: 14px; }
+details.removed { margin: 16px 0 0; }
+details.removed summary { cursor: pointer; margin: 0 0 4px; }
+details.removed .sentence { color: var(--ink-2); }
+details.removed del { text-decoration-color: var(--spot); text-decoration-thickness: 1px; }
 details.trace { margin-top: 28px; border-top: 1px solid var(--rule); padding-top: 8px; }
 details.trace summary { cursor: pointer; font: 600 13px var(--agate); }
 table.agate { border-collapse: collapse; font: 13px/18px var(--agate); font-variant-numeric: tabular-nums; width: 100%; margin-top: 8px; }
