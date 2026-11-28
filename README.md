@@ -222,7 +222,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 72 tests, about two seconds
+uv run pytest     # 74 tests, about two seconds
 ```
 
 ## Layout
