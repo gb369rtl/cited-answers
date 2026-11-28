@@ -23,6 +23,9 @@ a { color: var(--ink); }
 .ask label { grid-column: 1 / -1; font: 600 13px var(--agate); color: var(--ink-2); }
 .ask input { font: 500 18px var(--franklin); padding: 8px 10px; border: 1px solid var(--ink); border-radius: 0; }
 .ask button { font: 700 15px var(--franklin); padding: 8px 18px; background: var(--ink); color: var(--ground); border: 0; border-radius: 0; cursor: pointer; }
+.ask input:disabled { background: var(--band); color: var(--ink); border-color: var(--rule-light); cursor: not-allowed; }
+.ask button:disabled { background: var(--band); color: var(--ink-2); outline: 1px solid var(--rule-light); outline-offset: -1px; cursor: not-allowed; }
+.ask .off { grid-column: 1 / -1; }
 .item { max-width: 40rem; margin: 16px auto 48px; padding: 0 16px; }
 .item h1 { font: 700 28px/34px var(--franklin); margin: 16px 0 12px; }
 .sentence { font: 500 19px/28px var(--franklin); margin: 18px 0 6px; }
