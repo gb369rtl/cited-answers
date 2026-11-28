@@ -56,7 +56,7 @@ table.agate { border-collapse: collapse; font: 13px/18px var(--agate); font-vari
 .wide h1 { font: 700 28px/34px var(--franklin); margin: 16px 0 4px; }
 .dek { color: var(--ink-2); margin: 0 0 12px; }
 .scores th.group { text-align: center; border-left: 1px solid var(--rule); text-transform: none; }
-.scores td:nth-child(6), .scores td:nth-child(9), .scores th:nth-child(6), .scores th:nth-child(9) { border-left: 1px solid var(--rule); }
+.scores .g { border-left: 1px solid var(--rule); }
 .scores tr.base { position: sticky; top: 0; background: var(--ground); font-weight: 600; }
 .scores tr.limit th, .scores tr.limit td { border-top: 2px solid var(--rule); color: var(--ink-2); }
 .scores td.below { background: var(--ink); color: var(--ground); }

@@ -168,30 +168,39 @@ COLUMNS = [("setup", [("embedder", "Embedder"), ("mode", "Search"), ("size", "To
                        ("quote_validity_before_check", "Quotes valid"), ("citation_support", "Supported")])]
 
 
-def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the question set", note: str = "") -> str:
+def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the question set", note: str = "",
+                setup: list[tuple[str, str]] | None = None) -> str:
+    """Experiments as an agate table, each compared with the first. `setup` picks the settings shown (key, heading)."""
     if not experiments:
         return '<article class="item"><h1>Scores</h1><p>No experiments yet. Run <code>cited-answers experiments</code>.</p></article>'
+    columns = [("setup", setup), *COLUMNS[1:]] if setup else COLUMNS
     limits = limits_for(experiments[0])["scores"]
     base = experiments[0]["summary"]
-    head1 = "".join(f'<th colspan="{len(cols)}" class="group">{g}</th>' for g, cols in COLUMNS)
-    head2 = "".join(f'<th class="{"n" if g != "setup" else ""}">{e(label)}</th>' for g, cols in COLUMNS for _, label in cols)
+    head1 = "".join(f'<th colspan="{len(cols)}" class="group">{g}</th>' for g, cols in columns)
+
+    def cls(g: str, j: int, *more: str) -> str:
+        """A score cell's classes: numbers align right, and the first column of a group carries the group's rule."""
+        names = [n for n in ("n" if g != "setup" else "", "g" if j == 0 and g != "setup" else "", *more) if n]
+        return f' class="{" ".join(names)}"' if names else ""
+
+    head2 = "".join(f'<th{cls(g, j)}>{e(label)}</th>' for g, cols in columns for j, (_, label) in enumerate(cols))
     rows = []
     for i, x in enumerate(experiments):
         cells = []
-        for g, cols in COLUMNS:
-            for key, _ in cols:
+        for g, cols in columns:
+            for j, (key, _) in enumerate(cols):
                 if g == "setup":
                     cells.append(f"<td>{e(str(x['settings'][key]))}</td>")
                     continue
                 v, b = x["summary"].get(key), base.get(key)
                 if v is None:
-                    cells.append('<td class="n">–</td>')
+                    cells.append(f'<td{cls(g, j)}>–</td>')
                     continue
                 rule = limits.get(key, {})
                 below = ("min" in rule and v < rule["min"]) or ("max" in rule and v > rule["max"])
                 delta = "" if i == 0 or b is None or abs(v - b) < 1e-9 else (
                     f' <span class="{"better" if (v > b) == HIGHER_IS_BETTER.get(key, True) else "worse"}">{"▲" if v > b else "▼"}{abs(v - b) * 100:.1f}</span>')
-                cells.append(f'<td class="n{" below" if below else ""}">{v * 100:.1f}{delta}{"<small> below limit</small>" if below else ""}</td>')
+                cells.append(f'<td{cls(g, j, "below" if below else "")}>{v * 100:.1f}{delta}{"<small> below limit</small>" if below else ""}</td>')
         rows.append(f'<tr class="{"base" if i == 0 else ""}"><th scope="row">{e(x["name"])}</th>{"".join(cells)}</tr>')
     def limit_text(key: str) -> str:
         rule = limits.get(key, {})
@@ -201,7 +210,8 @@ def scores_page(experiments: list[dict[str, Any]], title: str = "Scores on the q
             return f"≤ {rule['max'] * 100:.0f}"
         return ""
 
-    limit_row = "".join("<td></td>" if g == "setup" else f'<td class="n">{limit_text(k)}</td>' for g, cols in COLUMNS for k, _ in cols)
+    limit_row = "".join("<td></td>" if g == "setup" else f'<td{cls(g, j)}>{limit_text(k)}</td>'
+                        for g, cols in columns for j, (k, _) in enumerate(cols))
     return (f'<article class="wide"><h1>{e(title)}</h1><p class="dek">{e(str(base.get("questions")))} questions; each score in percent. '
             f'Arrows compare with the baseline; a cell past its limit is inverted.{(" " + e(note)) if note else ""}</p>'
             f'<table class="agate scores"><thead><tr><th></th>{head1}</tr><tr><th>Experiment</th>{head2}</tr></thead>'

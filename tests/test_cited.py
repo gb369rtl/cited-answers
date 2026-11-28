@@ -130,6 +130,20 @@ def test_the_pages(baseline, tmp_path):
     assert "Recall@6" in c.get("/scores").text
 
 
+def test_the_scores_table_rules_each_group_at_its_first_column(baseline):
+    """The rule between setup, retrieval and answer scores sits where each group starts, whatever the setup columns."""
+    import re
+
+    from cited_answers.web import scores_page
+
+    run = {"name": "baseline", "settings": baseline["settings"], "summary": baseline["summary"]}
+    for setup, first in ((None, 6), ([("embedder", "Embedder"), ("rerank", "Re-rank")], 3)):
+        page = scores_page([run, run], setup=setup)
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", page)[1:]:  # each row below the group headings
+            cells = re.findall(r"<t[hd]([^>]*)>", row)
+            assert [i for i, c in enumerate(cells) if 'class="' in c and " g" in c.replace('"', " ")] == [first, first + 3]
+
+
 def test_hashing_embedder_is_deterministic_and_unit_length():
     e = HashingEmbedder()
     a, b = e.embed(["leave policy"]), e.embed(["leave policy"])
