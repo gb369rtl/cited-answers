@@ -180,12 +180,15 @@ SUPPORT_MODES = ("drop", "flag")
 
 
 def check_support(a: Answer, judge: LLM | None = None, question: str = "", passages: dict[str, Passage] | None = None,
-                  on_unsupported: str = "flag") -> Answer:
+                  on_unsupported: str = "flag", progress=None) -> Answer:
     """Judge each sentence. With `drop`, a sentence the judge rejects is removed and kept in `a.unsupported`, and an
-    answer left with none becomes "not covered". With `flag` it stays, marked. No verdict (None) is never a rejection."""
+    answer left with none becomes "not covered". With `flag` it stays, marked. No verdict (None) is never a rejection.
+    `progress(n, of)` is called before each sentence is judged by a model."""
     if on_unsupported not in SUPPORT_MODES:
         raise ValueError(f"on_unsupported must be one of {SUPPORT_MODES}, not {on_unsupported!r}")
-    for s in a.sentences:
+    for i, s in enumerate(a.sentences, 1):
+        if progress and judge is not None:
+            progress(i, len(a.sentences))
         p = (passages or {}).get(s.passage_id or "")
         # The judge is told what the answerer was told about the passage's place, including an outdated
         # document's status, so a sentence that reports the status is not rejected for "adding" it.
