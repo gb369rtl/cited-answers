@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .access import EVERYONE, Viewer, viewer_from_headers
 from .gate import HIGHER_IS_BETTER, limits_for
+from .ingest import HTML_TYPES
 from .search import SearchSettings
 
 STATIC = Path(__file__).with_name("static")
@@ -55,12 +56,13 @@ class Links:
 LINKS = Links()
 
 
-def shell(title: str, body: str, engines: str = "", viewer: str = "", links: Links = LINKS, top: str = "") -> str:
-    """A whole page: the masthead, with the engines in use, then `body`. `top` goes above the masthead."""
+def shell(title: str, body: str, engines: str = "", viewer: str = "", links: Links = LINKS, top: str = "", head: str = "") -> str:
+    """A whole page: the masthead, with the engines in use, then `body`. `top` goes above the masthead; `head` (HTML)
+    into the page's head, such as a script tag or a Content-Security-Policy."""
     line = f'<p class="engines">{e(engines)}</p>' if engines else ""
     line += f'<p class="viewer">{e(viewer)}</p>' if viewer else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(title)}</title><link rel="icon" href="data:,">
+<title>{e(title)}</title><link rel="icon" href="data:,">{head}
 <link rel="stylesheet" href="{e(links.static('agate.css'))}"></head><body>{top}
 <header class="mast"><a href="{e(links.home())}">Ask the documents</a><a href="{e(links.documents())}">Documents</a><a href="{e(links.scores())}">Scores</a>{line}</header>{body}</body></html>"""
 
@@ -292,6 +294,8 @@ def document_body(d, start: int | None, end: int | None, docs_seen: dict, links:
         head += f'<p class="hint">Readable by: {e(", ".join(d.meta.access))}.</p>'
     if d.pages:
         head += '<p class="hint">Text extracted from the PDF, page by page; layout, tables and pictures are not kept.</p>'
+    elif d.name.lower().endswith(HTML_TYPES):
+        head += '<p class="hint">Text taken from the HTML page, its headings kept; layout, links and pictures are not.</p>'
     text = render_pdf(d, start, end) if d.pages else render_document(d.text, start, end, d.body_start)
     return f'<article class="item doc">{head}{text}</article>'
 
@@ -307,13 +311,14 @@ def engines_line(settings) -> str:
 
 MAX_UPLOAD_BYTES = 2_000_000
 MAX_PDF_BYTES = 20_000_000
-SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(md|txt|pdf)$")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.[a-z]{2,4}$")
 
 
-def safe_name(filename: str) -> str | None:
-    """The file's own name if it is a plain .md, .txt or .pdf name, else None: no folders, no hidden files."""
+def safe_name(filename: str, types: tuple[str, ...] = (".md", ".txt", ".pdf")) -> str | None:
+    """The file's own name if it is a plain name with one of `types` (.md, .txt or .pdf here), else None: no folders, no
+    hidden files. The hosted app also takes .html."""
     name = Path(filename or "").name.replace(" ", "-")
-    return name if SAFE_NAME.match(name) else None
+    return name if SAFE_NAME.match(name) and Path(name).suffix in types else None
 
 
 MIN_TOKEN_CHARS = 16

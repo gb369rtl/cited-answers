@@ -5,6 +5,7 @@
     cited-answers gate --baseline results/baseline.json --current results/run.json
     cited-answers experiments [--out results/experiments.json]
     cited-answers serve [--port 8060] [--host 0.0.0.0] [--corpus FOLDER] [--uploads] [--groups-header X-Forwarded-Groups]
+    PUBLIC_MODE=1 cited-answers serve       the hosted app: visitors' own documents and keys, sessions and limits (live.py)
     cited-answers replay [--out _site]      the recorded runs in replay/data as static pages; no model is called
 
 Settings: --embedder hashing|openai:MODEL|gemini:MODEL|openrouter:MODEL|local:MODEL,
@@ -67,12 +68,13 @@ class Settings:
         return f"{self.mode} · {self.size} tokens · rerank {self.rerank} · top {self.send} · {self.embedder} · {self.answerer}"
 
 
-def build_search(s: Settings, corpus: Path = CORPUS):
-    """The index and the search, with no model for answering or judging: store, embedder, re-ranker, index report."""
+def build_search(s: Settings, corpus: Path = CORPUS, offline: bool = False):
+    """The index and the search, with no model for answering or judging: store, embedder, re-ranker, index report.
+    `offline`: a local embedding model must already be in models/ (the hosted image carries it); nothing is downloaded."""
     from .embed import make_embedder
     from .store import MemoryStore, PgStore
 
-    embedder = make_embedder(s.embedder)
+    embedder = make_embedder(s.embedder, offline=offline)
     store = PgStore(s.dsn, embedder.dims) if s.store == "postgres" else MemoryStore()
     report = index(corpus, store, embedder, s.size)
     reranker = {"none": NoRerank(), "overlap": OverlapRerank()}.get(s.rerank) or CrossEncoderRerank(s.rerank.split(":", 1)[1])
@@ -231,6 +233,9 @@ def main(argv: list[str] | None = None) -> int:
                          "Off by default (or CITED_ANSWERS_GROUPS_HEADER)")
     sv.add_argument("--user-header", default=os.environ.get("CITED_ANSWERS_USER_HEADER", ""),
                     help="the header that names the user, shown in the page header (X-Forwarded-Email; or CITED_ANSWERS_USER_HEADER)")
+    sv.add_argument("--public", action="store_true", default=os.environ.get("PUBLIC_MODE") == "1",
+                    help="the hosted app (or PUBLIC_MODE=1): visitors bring their own documents and Anthropic API key, with "
+                         "sessions, limits and hardening (live.py); the server's own keys are never used")
     settings_args(sv)
     rp = sub.add_parser("replay", help="render the recorded runs in replay/data as a static site; no model is called")
     rp.add_argument("--out", type=Path, default=Path("_site"))
@@ -288,6 +293,21 @@ def main(argv: list[str] | None = None) -> int:
                   f"not covered right {r['summary']['correct_not_covered_rate']}  wrongly {r['summary']['false_not_covered_rate']}")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    elif args.command == "serve" and args.public:
+        import logging
+
+        import uvicorn
+
+        from .live import live_app, public_settings
+
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        api = live_app(public_settings(s), Path("results"), args.corpus)
+        print(f"live (public mode) on http://{args.host}:{args.port}/", flush=True)
+        # Behind Caddy: the client's address and scheme come from X-Forwarded-For and X-Forwarded-Proto. The port is
+        # published on the host's loopback only, so only the proxy can set them.
+        uvicorn.run(api, host=args.host, port=args.port, proxy_headers=True,
+                    forwarded_allow_ips=os.environ.get("CITED_ANSWERS_FORWARDED_ALLOW_IPS") or "*", access_log=False,
+                    log_config=None, server_header=False, timeout_graceful_shutdown=5)
     elif args.command == "serve":
         import uvicorn
 
