@@ -2,7 +2,7 @@
 
 Question answering over a set of documents. Every sentence of an answer quotes the passage it rests on, and code checks that each quote is really there and supports the sentence. The system says so plainly when the documents do not cover a question. The quality of the search is measured on every change, never assumed.
 
-See it: https://gb369rtl.github.io/cited-answers/ (recorded runs, replayed)
+See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own documents and Anthropic API key (or, with no key, a labelled stand-in on the sample documents), or see recorded runs, replayed.
 
 ![An answer: one sentence, its quote from the desk manual, how the quote matched, and a link to the quote in the document](docs/answer.png)
 
@@ -16,6 +16,7 @@ See it: https://gb369rtl.github.io/cited-answers/ (recorded runs, replayed)
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
 - An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
+- A hosted version for strangers (`PUBLIC_MODE=1`): their own documents and their own Anthropic API key, in a session that is deleted after 30 minutes idle, with limits and hardening for a small shared server ([The live app](#the-live-app)).
 
 The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RESULTS.md). Departures from the design, with the reasons, are [at the end](#departures-from-the-design).
 
@@ -68,6 +69,8 @@ Without a token, uploads stay off and the Documents page says how to switch them
 
 With no key set, the answers come from the no-model stand-in: an extractive answerer that quotes the passage sentence best covering the question. The page header always says which answerer, search, embedder and store are in use.
 
+The live app, as a visitor gets it (their own documents and key; [The live app](#the-live-app)): `PUBLIC_MODE=1 docker compose up --build`.
+
 **With uv** (it installs Python 3.14 for you):
 
 ```sh
@@ -75,6 +78,7 @@ uv sync
 uv run cited-answers serve                                  # http://127.0.0.1:8060/
 uv run cited-answers serve --corpus ~/my-docs                # your own folder
 CITED_ANSWERS_UPLOAD_TOKEN=... uv run cited-answers serve --uploads   # uploads on, with a token
+uv sync --extra local && PUBLIC_MODE=1 uv run cited-answers serve    # the live app, as visitors get it
 uv run cited-answers ask "How long must passwords be?"
 uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # not covered
 ```
@@ -114,7 +118,10 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Upload groups | `CITED_ANSWERS_UPLOAD_GROUPS` | none | with a groups header, the sign-in groups that may add documents without a token (comma-separated) |
 | Groups header | `--groups-header` / `CITED_ANSWERS_GROUPS_HEADER` | off | the header a single-sign-on proxy sets, such as `X-Forwarded-Groups` ([below](#behind-single-sign-on)) |
 | User header | `--user-header` / `CITED_ANSWERS_USER_HEADER` | off | `X-Forwarded-Email`: shown in the page header |
-| Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | none | |
+| Provider keys | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | none | not read by the live app, which removes them from its environment |
+| Live app | `--public` / `PUBLIC_MODE=1` | off | the hosted app for strangers: their documents and key, sessions, limits ([below](#the-live-app)) |
+| Live app's Anthropic address | `CITED_ANSWERS_ANTHROPIC_URL` | `https://api.anthropic.com` | leave it unset; tests point it at a fake API on this machine. Only https to a public address, or http to this machine, is accepted |
+| Trusted proxies | `CITED_ANSWERS_FORWARDED_ALLOW_IPS` | `*` | whose `X-Forwarded-For` and `X-Forwarded-Proto` the live app believes; `*` is right when the port is published on the host's loopback only and the proxy sets `X-Forwarded-For` itself, as Caddy does by default |
 
 **What a document can declare.** YAML front matter before the first heading (it is never indexed as text):
 
@@ -148,7 +155,7 @@ uv run cited-answers score --embedder openai:text-embedding-3-small --answerer a
 - The embedding model's id is stored with the index, and a query embedded by another model is refused: vectors from different models do not share a space.
 - Anthropic has no embedding API, so the four-provider choice applies to the answerer and the judge.
 
-**On a remote server:** the app listens on 127.0.0.1 only. Reach it with an SSH tunnel, `ssh -L 8060:127.0.0.1:8060 user@server`, then open http://127.0.0.1:8060/ on your own machine. It has no login of its own, so do not expose it to the internet; to share it, put it behind single sign-on.
+**On a remote server:** the app listens on 127.0.0.1 only. Reach it with an SSH tunnel, `ssh -L 8060:127.0.0.1:8060 user@server`, then open http://127.0.0.1:8060/ on your own machine. It has no login of its own, so do not expose it to the internet; to share it, put it behind single sign-on. The one mode built to face the internet is the live app (`PUBLIC_MODE=1`), behind a proxy that ends TLS ([below](#the-live-app)).
 
 ### Behind single sign-on
 
@@ -186,7 +193,90 @@ uv run cited-answers gate --baseline results/baseline.json --current results/run
 uv run cited-answers replay --out _site      # then open _site/index.html; no model is called
 ```
 
-The recordings are in [`replay/data`](replay/data) ([`replay.yaml`](replay/data/replay.yaml) says what each is): the score files of the real-model runs, the experiment grids, and the replies the two models gave. The pages are rendered by the product's own page code from the stored rows, and a test feeds the recorded replies back through the pipeline to check they reproduce those rows. `.github/workflows/pages.yml` builds and publishes the site on every push to `main`; the build fails on a broken link, an absolute path or a page without the replay band.
+The landing page's first link is "Try it live": the live app's address from [`replay/live.json`](replay/live.json). While that is `{"url": ""}`, before the app is deployed, the button reads "Live version: being deployed" and points to "Run it yourself". The recordings are in [`replay/data`](replay/data) ([`replay.yaml`](replay/data/replay.yaml) says what each is): the score files of the real-model runs, the experiment grids, and the replies the two models gave. The pages are rendered by the product's own page code from the stored rows, and a test feeds the recorded replies back through the pipeline to check they reproduce those rows. `.github/workflows/pages.yml` builds and publishes the site on every push to `main`; the build fails on a broken link, an absolute path or a page without the replay band.
+
+## The live app
+
+`PUBLIC_MODE=1` turns the same image into the version strangers use from the portfolio, served at the root of its own subdomain behind a reverse proxy. Every page carries a band that says it is live, and that the visitor's documents and questions stay in their session.
+
+<img src="docs/live.png" alt="The live app: a question about a document the visitor uploaded, answered by Claude Haiku 5.5 on their key, with the tokens and dollars it cost, the quote, how it matched and that it supports the sentence" width="640"> <img src="docs/live-phone.png" alt="The same answer on a phone" width="200">
+
+Checked with one real question on 2026-11-30: in the container, a document uploaded from the browser, answered by Claude Haiku 5.5 with its quote found exactly and judged supporting, for 1,323 tokens in and 122 out, $0.0002 (above).
+
+**What a visitor can do:**
+
+1. Ask the ten sample documents with no key. The no-model stand-in answers, and every answer it gives is stamped "Stand-in" and says it is not a model.
+2. Paste their own Anthropic API key, under the line "Used only for this session, sent only to Anthropic, never stored or logged." It is checked with `GET /v1/models`, which costs nothing, and Anthropic's refusals are shown as a sentence: invalid key, no credit, rate limited, overloaded.
+3. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
+4. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), watch them being read and embedded, and ask about them. Each quote opens its marked place in their document.
+5. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
+
+**The visitor's key.** The browser keeps it in `sessionStorage` (this tab only; never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the page's own requests, never in a URL. The server holds it for that request: it builds an Anthropic client for the run with that key and the Anthropic API as its only address, closes it after, and never writes the key to a file, a log, an error or a response. At start it removes its own `ANTHROPIC_*` variables and other provider keys from its environment, so no visitor's request can ever use them, and a log filter strips anything shaped like a key as a last guard. `test_the_key_is_never_written_anywhere` drives a whole session with a fake `sk-ant-test-...` key against a fake Anthropic API ([tests/fake_anthropic.py](tests/fake_anthropic.py)) and finds it in no log, file, response or built page, and in no request to the API except its authorization header.
+
+**Limits**, all in one place (`Limits` in [live.py](src/cited_answers/live.py)) and shown on the page:
+
+| Limit | Value |
+|---|---|
+| Documents per session | 5 files, 10 MB in all, 250,000 characters of text (about 80 pages); PDFs up to 300 pages |
+| Questions and uploads | 10 an hour from one address; 2 at a time on the server ("Busy: try again in a minute") |
+| A question | 500 characters; its model calls stop after 90 seconds; the visitor's cap, $0.01 to $5.00 |
+| Key checks | 20 an hour from one address |
+| Sessions | end after 30 minutes idle, and everything the visitor gave is deleted then; at most 25 hold documents at once |
+
+**What protects the server:**
+
+- **Uploads are checked for what they are,** not only what they are called: a PDF must begin like one, and a text file must be UTF-8 with no binary data (a PDF, a zip or a program renamed `.txt` is refused, with the reason). Files are held in memory, never spooled to disk, and a request body over the limit is refused before it is read.
+- **PDFs are read in a child process** ([pdfwork.py](src/cited_answers/pdfwork.py)) that caps its own memory (256 MB) and CPU time (20 s) before it reads a byte, with pypdf's decompression limits lowered to 20 MB a stream. A 1 MB PDF that inflates to 200 MB is refused in under a second, and one that passes the stream limit but needs too much memory stops the child, not the server.
+- **No URL a visitor gives is fetched.** An HTML upload's links, images and frames are dropped with its markup. The only outbound connection is to the Anthropic API, whose address a visitor cannot change; an override must be https to a public address (the guard refuses loopback, private and link-local addresses, `169.254.169.254` included) or http to this machine, for tests.
+- **Pages** load no third-party script or font, and carry a Content-Security-Policy (`default-src 'none'; script-src 'self'; ...`). The page's script is [static/live.js](src/cited_answers/static/live.js).
+- **Logs and errors:** the access log holds the method, the route (a document's name is replaced by `{name}`) and the status, never a header or a query string. An error shows a sentence; the log gets the kind of error, never a stack trace or the visitor's words.
+- **Proxy and cookies:** behind the proxy, the client's address and scheme come from `X-Forwarded-For` and `X-Forwarded-Proto`. The session cookie is `HttpOnly`, `SameSite=Strict` and `Secure` over https, and the page's own requests carry a header that a cross-site form cannot send.
+
+**Search.** The embedding model runs in the container: bge-small-en-v1.5 (about 67 MB), downloaded when the image is built, so no request waits for it and the app starts with no network. Search is hybrid with no re-ranker: on the 84 questions that is 95.8% recall at 6 and an MRR of 0.905, where the word-overlap re-ranker lowered the MRR to 0.861 ([RESULTS](RESULTS.md#2026-11-30-the-search-the-live-app-uses)). The six example questions on the home page give the same outcomes with it as with the stand-in search (five answered, one not covered).
+
+**Memory and start-up**, measured on 2026-11-30 on the build server (AMD EPYC 9J14), the container limited to 2 CPUs (`docker run --cpus 2`) while other jobs shared the machine. The target server is an ARM64 t4g.small (2 vCPUs, 2 GB), which is slower per core; the arm64 CI job prints its own start-up time.
+
+| | Measured |
+|---|---:|
+| Memory, idle after start (`docker stats`) | 260 MiB |
+| Memory at peak, one realistic session: five files at the limits (two PDFs with images, Markdown, HTML and text; 8.3 MB, 249,000 characters) read and embedded in 31 s, then a question (`docker stats` every half second) | 452 MiB |
+| The same, as the kernel counts it, page cache included (`memory.peak` of the container's cgroup) | 489 MB |
+| Cold start, `docker start` to `/healthz` 200, with no network (three starts) | 4.8 to 7.7 s |
+| Image | 810 MB on disk, 212 MB compressed |
+
+**Deploying it** (nothing but `PUBLIC_MODE=1` is needed; there is no key to set):
+
+```sh
+docker build -t cited-answers:live .            # on the ARM64 server it builds for linux/arm64
+docker run -d --name cited-answers -p 127.0.0.1:8060:8060 -e PUBLIC_MODE=1 cited-answers:live
+curl -s http://127.0.0.1:8060/healthz            # {"ok": true, "public": true, ...} once it is ready
+```
+
+Behind Caddy, which ends TLS and sets `X-Forwarded-For` and `X-Forwarded-Proto`:
+
+```
+cited-answers.{$HOST} {
+	request_body {
+		max_size 11MB
+	}
+	reverse_proxy 127.0.0.1:8060 {
+		flush_interval -1
+	}
+}
+```
+
+The app keeps nothing on disk and needs no volume, so it can be stopped at any moment and started again; visitors then start a new session, and the page tells anyone whose session was lost. Progress streams as server-sent events (`text/event-stream`), which Caddy passes through as they come.
+
+| Route (live app) | What it is |
+|---|---|
+| `/` | The question box, the answer, "Who answers" (the key, the model, the cap and the estimated cost) and "Which documents" (the samples, or the visitor's, and the upload); without JavaScript, `/?q=` gets the stand-in on the sample documents |
+| `/documents`, `/documents/{name}?from=&to=` | The session's documents, and one of them with a quote marked |
+| `POST /api/key` | Checks the key in `X-Anthropic-Key` with Anthropic's model list |
+| `POST /api/ask` | Answers `{"question", "model", "cap"}`, streaming each step and the spend; with no key, the stand-in |
+| `POST /api/documents` | Reads, checks and embeds the uploaded files, streaming progress |
+| `POST /api/documents/samples`, `POST /api/session/end` | Back to the sample documents, deleting the visitor's; end the session |
+| `GET /api/ask?q=` | The JSON API: the stand-in, on the sample documents |
+| `/healthz` | 200 when ready: documents, sessions, runs in progress, the limits, the Anthropic host |
 
 ## How a question is answered
 
@@ -234,7 +324,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 89 tests, about three seconds
+uv run pytest     # 140 tests, about twelve seconds
 ```
 
 ## Layout
@@ -251,10 +341,15 @@ src/cited_answers/
   gate.py, gate.yaml  the gate and its limits              cli.py      ask, score, gate, experiments, serve, replay
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
   replay.py           the recorded runs as a static site
-replay/data/          the recorded runs the replay renders
-tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay
+  live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
+  pdfwork.py          an uploaded PDF read in a child process with its own limits
+  static/live.js      the live page's script
+replay/data/          the recorded runs the replay renders; replay/live.json, the live app's address
+tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay, the live app
+                      (with fake_anthropic.py, a fake Anthropic API)
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
-.github/workflows/    ci.yml (tests, image), quality.yml (score and gate each change, and nightly), pages.yml (the replay)
+.github/workflows/    ci.yml (tests, the image on amd64 and arm64), quality.yml (score and gate each change, and nightly),
+                      pages.yml (the replay)
 docs/                 the screenshots, and the research on user problems (user-problems.md)
 ```
 
@@ -279,3 +374,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 17. **Documents can be restricted to groups, read from a single-sign-on proxy.** The design had one shared corpus and no notion of who is asking. Oversharing is what holds back enterprise assistants (66% of surveyed Microsoft 365 organisations delayed or cancelled Copilot over it, CoreView 2026), and OWASP's LLM08 asks for permission-aware retrieval, so a document can list the groups that may read it and both searches leave out what the asking user may not read. Identity comes from a trusted proxy header rather than a login built into the app, because a company that needs permissions already has single sign-on.
 18. **PDFs are accepted, as text, page by page.** The design covered text documents only. Most company documents are PDFs, so a PDF's text layer is extracted with pypdf and each page becomes a section, which lets a clipping say which page it came from. Layout, tables and pictures are not kept, and scans are refused rather than indexed empty; OCR, Office files and tables are still out of scope.
 19. **A static replay of recorded runs.** The design served answers live. The build server is going, and a visitor gives a project a minute or two, so real answers recorded with Claude Opus 5.5 are published as static pages ([The replay pages](#the-replay-pages)), rendered by the same page code from the run's stored rows, with every page saying it is a replay. To make that possible the pages take their links from a small object (the server's routes, or relative file paths) and the fonts are served from the package instead of Google Fonts.
+20. **A live, hosted version for strangers** (`PUBLIC_MODE=1`, [The live app](#the-live-app)). The design served one team's documents to that team. A visitor from the portfolio needs to use the product on their own documents without an account, without the owner's key paying for it, and on a server with 2 GB shared by several apps. So the live app takes the visitor's own Anthropic API key per request and never stores it, keeps each visitor's documents and index in memory in their session only, and caps documents, runs and spend. It uses a real embedding model in the container (bge-small-en-v1.5) with hybrid search and no re-ranker, measured on the question set, rather than the design's cross-encoder, which added about 300 MB of memory in a quick measurement. It reads HTML as well as text and PDFs, since a web page is the document a visitor most often has to hand. The quote check, the support check and the pages are the same code as everywhere else.

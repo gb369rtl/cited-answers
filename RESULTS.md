@@ -2,11 +2,30 @@
 
 Nothing here is estimated. Everything that has not been measured yet is listed as such at the end.
 
+- **2026-11-30, Linux server: the search the live app uses.** bge-small-en-v1.5 with hybrid search, with and without the word-overlap re-ranker, on the 84 questions ([below](#2026-11-30-the-search-the-live-app-uses)). The live app's memory and start-up times are in the README ([The live app](README.md#the-live-app)).
 - **2026-11-27, Linux server: the 84-question set.** The no-model path, its experiment grid, the local models and PostgreSQL again, after the fixes listed in the README (unsupported sentences dropped, archived documents ranked below current ones, permissions, PDFs) and 20 harder questions ([below](#2026-11-27-the-84-question-set-no-model)).
 - **2026-11-27, Linux server: a real answerer on the 84-question set.** Claude Opus 5.5 answering and Claude Haiku 5.5 checking support, with unsupported sentences dropped and, for comparison, flagged ([below](#2026-11-27-claude-opus-55-on-the-84-question-set-with-unsupported-sentences-dropped)).
 - **2026-11-27, Linux server: a real answerer, on the 64-question set.** The first runs, the judge bug they exposed, and the A/A noise behind the gate ([below](#2026-11-27-claude-opus-55-answering)).
 - **2026-11-27, Linux server, 64 questions:** real local embedding and re-ranking models, and PostgreSQL with pgvector, with the no-model answerer ([below](#2026-11-27-local-models-and-pgvector-64-questions)).
 - **2026-11-20, Windows laptop, 64 questions:** the no-model path and its experiment grid ([below](#2026-11-20-the-no-model-path-64-questions)).
+
+## 2026-11-30: the search the live app uses
+
+The live app embeds with a real model in its container, so it needed a choice of search that fits a small server: no cross-encoder (it adds about 300 MB of memory). Scored with the no-model answerer, as in the grids below, so only the retrieval columns say anything about the choice.
+
+| | |
+|---|---|
+| Machine | Cloud server, AMD EPYC 9J14 (8 logical CPUs), 31 GB, no GPU, Linux 7.0.0 (Ubuntu 24.04); no times are reported |
+| Software | Python 3.14.10, fastembed 0.9.1, onnxruntime 1.32.0 |
+| Questions | The 84 in `questions.yaml` |
+| Reproduce | `uv sync --extra local`, then `uv run cited-answers score --embedder local:BAAI/bge-small-en-v1.5 --rerank none` and the same with `--rerank overlap` |
+
+| Embedder | Search | Re-ranker | Recall@6 | Recall@20 before re-rank | MRR | Correct | Refused right | Refused wrongly |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| BAAI/bge-small-en-v1.5 | hybrid | none (the live app) | 95.8 | 100.0 | **0.905** | 46.5 | 76.9 | 39.4 |
+| BAAI/bge-small-en-v1.5 | hybrid | word overlap | 95.8 | 100.0 | 0.861 | 46.5 | 76.9 | 39.4 |
+
+The first row is the one measured on 2026-11-27 (below), unchanged. The word-overlap re-ranker finds the same passages and ranks them worse with real embeddings, as it did with the stand-in ones, partly by lifting the injected comments that repeat a question's words. So the live app re-ranks nothing. Searching by meaning alone reached 100% recall at 6 on this set (below), but the live app keeps search by words as well, because visitors' own documents hold codes and names the question set cannot cover.
 
 ## 2026-11-27: the 84-question set, no model
 
