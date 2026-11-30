@@ -1,4 +1,5 @@
-# Tests on every push and pull request, and a check that the image builds and serves.
+# Tests on every push and pull request, and checks that the image builds and serves, on amd64 and on arm64 (the
+# hosted app runs on an ARM64 server). Nothing is pushed anywhere.
 name: ci
 
 on:
@@ -35,3 +36,35 @@ jobs:
           docker run -d --name app -p 127.0.0.1:8060:8060 cited-answers:ci
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8060/healthz && break; sleep 1; done
           curl -sf -G http://127.0.0.1:8060/api/ask --data-urlencode "q=How long must passwords be?" | grep -q '"outcome":"answered"'
+      - name: The hosted app starts with no network and answers with the model in the image
+        run: |
+          docker run -d --name live --network none -e PUBLIC_MODE=1 cited-answers:ci
+          for i in $(seq 1 60); do docker exec live python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8060/healthz')" && break; sleep 1; done
+          docker exec live python -c "import json, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8060/healthz')); assert h['public'] and 'bge-small' in h['engines'], h"
+          docker exec live python -c "import json, urllib.request, urllib.parse; d = json.load(urllib.request.urlopen('http://127.0.0.1:8060/api/ask?' + urllib.parse.urlencode({'q': 'How long must passwords be?'}))); assert d['outcome'] == 'answered', d"
+          docker logs live
+
+  image-arm64:
+    # The shared server is an ARM64 (Graviton) machine: build the image natively there, and start the hosted app.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: cited-answers:arm64
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,scope=arm64,mode=max
+      - name: The hosted app starts on arm64 with no network
+        run: |
+          docker image inspect cited-answers:arm64 --format '{{.Architecture}} {{.Size}}'
+          docker run -d --name live --network none -e PUBLIC_MODE=1 cited-answers:arm64
+          start=$(date +%s)
+          for i in $(seq 1 90); do docker exec live python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8060/healthz')" && break; sleep 1; done
+          echo "healthy after $(( $(date +%s) - start )) s"
+          docker exec live python -c "import json, urllib.request, urllib.parse; d = json.load(urllib.request.urlopen('http://127.0.0.1:8060/api/ask?' + urllib.parse.urlencode({'q': 'How long must passwords be?'}))); assert d['outcome'] == 'answered', d"
+          docker stats --no-stream live

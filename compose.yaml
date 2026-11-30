@@ -1,5 +1,7 @@
 # The answer pages on http://127.0.0.1:8060/ with no key: the no-model stand-in answers.
 #   docker compose up --build
+# The hosted app, as visitors get it (their own documents and Anthropic API key; README, "The live app"):
+#   PUBLIC_MODE=1 docker compose up --build
 # With PostgreSQL and pgvector as the store:
 #   docker compose -f compose.yaml -f compose.postgres.yaml up --build
 # Settings and keys come from your shell (see .env.example); nothing is written into a file.
@@ -8,11 +10,12 @@ services:
     build:
       context: .
       args:
-        EXTRAS: ${CITED_ANSWERS_EXTRAS:-postgres}
+        EXTRAS: ${CITED_ANSWERS_EXTRAS:-postgres local}
     image: cited-answers:dev
     ports:
       - "127.0.0.1:8060:8060"
     environment:
+      PUBLIC_MODE: ${PUBLIC_MODE:-}
       # Uploads also need a token from your shell (or a sign-in group); without one they stay off and the page says so:
       #   CITED_ANSWERS_UPLOAD_TOKEN=$(openssl rand -hex 24) docker compose up --build
       CITED_ANSWERS_UPLOADS: "1"
