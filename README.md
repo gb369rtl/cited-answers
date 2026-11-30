@@ -234,7 +234,7 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 
 **Search.** The embedding model runs in the container: bge-small-en-v1.5 (about 67 MB), downloaded when the image is built, so no request waits for it and the app starts with no network. Search is hybrid with no re-ranker: on the 84 questions that is 95.8% recall at 6 and an MRR of 0.905, where the word-overlap re-ranker lowered the MRR to 0.861 ([RESULTS](RESULTS.md#2026-11-30-the-search-the-live-app-uses)). The six example questions on the home page give the same outcomes with it as with the stand-in search (five answered, one not covered).
 
-**Memory and start-up**, measured on 2026-11-30 on the build server (AMD EPYC 9J14), the container limited to 2 CPUs (`docker run --cpus 2`) while other jobs shared the machine. The target server is an ARM64 t4g.small (2 vCPUs, 2 GB), which is slower per core; the arm64 CI job prints its own start-up time.
+**Memory and start-up**, measured on 2026-11-30 on the build server (AMD EPYC 9J14), the container limited to 2 CPUs (`docker run --cpus 2`) while other jobs shared the machine. The target server is an ARM64 t4g.small (2 vCPUs, 2 GB), which is slower per core. The arm64 rows come from the CI job that builds and starts the image natively on GitHub's ARM runner, which has more CPUs and memory than the t4g.small.
 
 | | Measured |
 |---|---:|
@@ -243,6 +243,9 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | The same, as the kernel counts it, page cache included (`memory.peak` of the container's cgroup) | 489 MB |
 | Cold start, `docker start` to `/healthz` 200, with no network (three starts) | 4.8 to 7.7 s |
 | Image | 810 MB on disk, 212 MB compressed |
+| On arm64: GitHub's `ubuntu-24.04-arm` runner, the CI job of 2026-11-30, `docker run` with no network to `/healthz` 200 | 3 s |
+| On arm64: memory after start and one stand-in question (`docker stats`) | 207 MiB |
+| On arm64: image | 533 MB |
 
 **Deploying it** (nothing but `PUBLIC_MODE=1` is needed; there is no key to set):
 
