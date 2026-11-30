@@ -91,10 +91,13 @@ class GeminiEmbedder:
 
 
 class LocalEmbedder:
-    def __init__(self, model: str = "BAAI/bge-small-en-v1.5", cache_dir: str = "models"):
+    """`offline`: use the model files already in `cache_dir` and never download (the hosted app, whose image carries them).
+    onnxruntime's memory arena is off, so memory used for a batch is given back afterwards."""
+
+    def __init__(self, model: str = "BAAI/bge-small-en-v1.5", cache_dir: str = "models", offline: bool = False):
         from fastembed import TextEmbedding
 
-        self.model = TextEmbedding(model_name=model, cache_dir=cache_dir)
+        self.model = TextEmbedding(model_name=model, cache_dir=cache_dir, local_files_only=offline, enable_cpu_mem_arena=False)
         self.dims = len(next(iter(self.model.embed(["x"]))))
         self.id = f"local:{model}:{self.dims}"
 
@@ -103,7 +106,7 @@ class LocalEmbedder:
         return _unit(np.asarray(list(fn(texts)), dtype=np.float32))
 
 
-def make_embedder(spec: str = "hashing") -> Embedder:
+def make_embedder(spec: str = "hashing", offline: bool = False) -> Embedder:
     if spec == "hashing":
         return HashingEmbedder()
     provider, _, model = spec.partition(":")
@@ -112,5 +115,5 @@ def make_embedder(spec: str = "hashing") -> Embedder:
     if provider == "gemini":
         return GeminiEmbedder(model or "gemini-embedding-001")
     if provider == "local":
-        return LocalEmbedder(model or "BAAI/bge-small-en-v1.5")
+        return LocalEmbedder(model or "BAAI/bge-small-en-v1.5", offline=offline)
     raise ValueError(f"unknown embedder {spec!r}; use hashing, openai:..., gemini:..., openrouter:... or local:...")

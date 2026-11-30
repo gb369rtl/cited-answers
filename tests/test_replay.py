@@ -167,3 +167,55 @@ def test_the_recorded_data_is_small_and_holds_no_key():
     for p in files:
         text = p.read_text(encoding="utf-8")
         assert not re.search(r"sk-ant-|sk-[A-Za-z0-9]{20}|AIza[0-9A-Za-z_-]{20}|/home/|@gmail", text), p
+
+
+# ---- the front door: "Try it live" first, from replay/live.json ----
+
+DOOR = re.compile(r'<a class="door[^"]*" href="([^"]+)">([^<]+)</a>')
+
+
+def doors_of(page: str) -> list[tuple[str, str]]:
+    return DOOR.findall(page.split('<nav class="doors"', 1)[1].split("</nav>", 1)[0])
+
+
+def test_live_json_holds_the_hosted_address_or_nothing_yet():
+    data = json.loads((DATA.parent / "live.json").read_text(encoding="utf-8"))
+    assert set(data) == {"url"} and (data["url"] == "" or data["url"].startswith("https://"))
+
+
+def test_with_a_live_address_try_it_live_comes_first_and_links_there(tmp_path):
+    out = tmp_path / "site"
+    url = "https://cited-answers.example.org/"
+    build_site(DATA, out, live=url)
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert doors_of(page) == [(url, "Try it live"), ("#replays", "See a recorded run"), ("#run", "Run it yourself")]
+    assert page.index('<nav class="doors"') < page.index('<form class="ask"') < page.index("<h1>Cited Answers</h1>")
+    answer = (out / "answers" / f"{REPLAYED[0]}.html").read_text(encoding="utf-8")
+    assert f'<a href="{url}">try it live</a>' in answer and f'<a href="{url}">Try it live</a>' in answer  # the note, the band
+    assert check_site(out) == []
+
+
+def test_until_it_is_deployed_the_button_says_so_and_points_to_run_it_yourself(tmp_path):
+    out = tmp_path / "site"
+    build_site(DATA, out, live="")
+    page = (out / "index.html").read_text(encoding="utf-8")
+    assert doors_of(page) == [("#run", "Live version: being deployed"), ("#replays", "See a recorded run"),
+                              ("#run", "Run it yourself")]
+    assert 'id="run">Run it yourself</h2>' in page and "try it live" not in page.lower()
+    assert check_site(out) == []  # the #run and #replays anchors exist
+
+
+def test_a_live_address_that_is_not_https_is_refused(tmp_path):
+    from cited_answers.replay import ReplayMismatch, live_url
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (tmp_path / "live.json").write_text('{"url": "http://example.org/"}', encoding="utf-8")
+    with pytest.raises(ReplayMismatch, match="https"):
+        live_url(data)
+
+
+def test_replay_pages_run_no_script_and_carry_a_content_security_policy(site):
+    for p in pages(site):
+        text = p.read_text(encoding="utf-8")
+        assert "<script" not in text and 'http-equiv="Content-Security-Policy"' in text and "default-src 'none'" in text, p

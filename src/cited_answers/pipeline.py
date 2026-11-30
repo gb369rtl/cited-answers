@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,14 +53,23 @@ class Reply:
 
 
 def ask(question: str, store: Store, embedder: Embedder, reranker: Reranker, llm: LLM, settings: SearchSettings | None = None,
-        judge: LLM | None = None, support: bool = True, on_unsupported: str = "flag", viewer: Viewer = EVERYONE) -> Reply:
-    """Answer as `viewer`: only passages they may read are searched, and only those reach the answerer."""
+        judge: LLM | None = None, support: bool = True, on_unsupported: str = "flag", viewer: Viewer = EVERYONE,
+        progress: Callable[..., None] | None = None) -> Reply:
+    """Answer as `viewer`: only passages they may read are searched, and only those reach the answerer.
+
+    `progress(stage, **details)` is told as each step starts or ends (the hosted app streams it to the page):
+    "searched" (passages), "answering", "quotes checked" (kept, dropped), "judging" (n, of)."""
+    note = progress or (lambda stage, **details: None)
     t0 = time.perf_counter()
     trace = search(question, store, embedder, reranker, settings, viewer=viewer)
     passages = [store.passage(pid) for pid in trace.sent]
     if not all(viewer.can_see(p.meta) for p in passages):  # the searches filter already; this is the second lock
         raise PermissionError("a passage the asking user may not read reached the answer step")
+    note("searched", passages=len(passages))
+    note("answering")
     a = answer(question, passages, llm)
+    note("quotes checked", kept=len(a.sentences), dropped=len(a.dropped))
     if support:
-        check_support(a, judge, question, {p.id: p for p in passages}, on_unsupported)
+        check_support(a, judge, question, {p.id: p for p in passages}, on_unsupported,
+                      progress=lambda n, of: note("judging", n=n, of=of))
     return Reply(question, trace, passages, a, time.perf_counter() - t0)

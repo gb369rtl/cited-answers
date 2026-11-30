@@ -9,5 +9,7 @@ models
 results
 docs
 tests
+replay
+_site
 .env
 .env.*
