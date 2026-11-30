@@ -23,6 +23,10 @@ safety handbook > Page 2"), so a clipping can say which page it came from. Offse
 in the extracted text. A PDF cannot hold front matter, so its status and access can sit in a
 file beside it, `handbook.pdf.yaml`, with the same keys. A PDF with no text that can be
 extracted (a scan) is not indexed, with that reason.
+
+An HTML page's text is taken with the standard library's parser: its headings become `#`
+headings, so it is split by section like Markdown, and scripts, styles and the page's head are
+left out. Nothing it links to is fetched. Offsets are offsets in that text, which the reader shows.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ import datetime
 import hashlib
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -128,26 +133,40 @@ class Passage:
         return f"{self.section}\n\n{self.text}"
 
 
-DOCUMENT_TYPES = (".md", ".txt", ".pdf")
+DOCUMENT_TYPES = (".md", ".txt", ".pdf", ".html", ".htm")
+HTML_TYPES = (".html", ".htm")
 NO_TEXT = ("has no text that can be extracted: it may be a scan or a picture of text. Run it through OCR (for example "
            "ocrmypdf) and add the result")
 
 
-def pdf_text(data: bytes) -> tuple[str, list[tuple[int, int, int]], str | None]:
-    """A PDF's text, its pages' spans in that text and its title. Raises ValueError with a reason a person can act on."""
+def pdf_text(data: bytes, max_pages: int | None = None, max_chars: int | None = None
+             ) -> tuple[str, list[tuple[int, int, int]], str | None]:
+    """A PDF's text, its pages' spans in that text and its title. Raises ValueError with a reason a person can act on.
+
+    `max_pages` and `max_chars` refuse a PDF with more pages, or more text, than that (the hosted app's limits)."""
     import io
 
     from pypdf import PdfReader
-    from pypdf.errors import PyPdfError
+    from pypdf.errors import LimitReachedError, PyPdfError
 
+    texts: list[str] = []
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
             raise ValueError("is protected by a password; save an unprotected copy and add that")
-        texts = [(page.extract_text() or "").strip() for page in reader.pages]
+        if max_pages is not None and len(reader.pages) > max_pages:
+            raise ValueError(f"has {len(reader.pages)} pages; up to {max_pages} are read here")
+        total = 0
+        for page in reader.pages:
+            texts.append((page.extract_text() or "").strip())
+            total += len(texts[-1])
+            if max_chars is not None and total > max_chars:
+                raise ValueError(f"holds more than {max_chars:,} characters of text, more than is indexed here")
         title = str((reader.metadata or {}).get("/Title") or "").strip() or None
     except ValueError:
         raise
+    except LimitReachedError:
+        raise ValueError("expands to more data than is read here (it may be built to exhaust a reader)") from None
     except (PyPdfError, OSError, KeyError, TypeError, AttributeError) as exc:
         raise ValueError(f"could not be read as a PDF ({type(exc).__name__}: {str(exc)[:120]})") from None
     parts, pages, pos = [], [], 0
@@ -183,8 +202,104 @@ def read_pdf(path: Path) -> Document:
     return Document(path.name, title or path.stem, text, digest.hexdigest()[:16], meta, 0, pages)
 
 
+def text_document(name: str, text: str) -> Document:
+    """A Markdown or plain-text document, with its front matter read. Raises ValueError with the reason it cannot be used."""
+    try:
+        meta, body = front_matter(text)
+    except ValueError as exc:
+        raise ValueError(f"was not indexed because {exc}") from None
+    if not text[body:].strip():
+        raise ValueError("is empty")
+    m = re.compile(r"^#\s+(.+)$", re.MULTILINE).search(text, body)
+    return Document(name, m.group(1).strip() if m else Path(name).stem, text, hashlib.sha256(text.encode()).hexdigest()[:16], meta, body)
+
+
+def pdf_document(name: str, data: bytes, text: str, pages: list[tuple[int, int, int]], title: str | None,
+                 meta: DocMeta | None = None) -> Document:
+    """A PDF's extracted text as a document, hashed on the file's bytes."""
+    return Document(name, title or Path(name).stem, text, hashlib.sha256(data).hexdigest()[:16], meta or DocMeta(), 0, pages)
+
+
+BLOCKS = {"address", "article", "aside", "blockquote", "dd", "details", "div", "dl", "dt", "figcaption", "figure", "footer",
+          "form", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "td", "th", "tr", "ul"}
+SKIPPED = {"head", "script", "style", "noscript", "template", "svg", "math", "iframe", "object", "canvas", "select", "button"}
+
+
+class _HTMLText(HTMLParser):
+    """Collects an HTML page's text as blocks: headings as `#` lines, list items as `- ` lines, the rest as paragraphs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks: list[str] = []
+        self.current: list[str] = []
+        self.prefix = ""
+        self.skip = 0
+        self.in_title = False
+        self.title: list[str] = []
+        self.h1: str | None = None
+
+    def flush(self) -> None:
+        text = re.sub(r"\s+", " ", "".join(self.current)).strip()
+        if text:
+            self.blocks.append(self.prefix + text)
+            if self.prefix == "# " and self.h1 is None:
+                self.h1 = text
+        self.current, self.prefix = [], ""
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag == "title":
+            self.in_title = True
+        if tag in SKIPPED:
+            self.skip += 1
+            return
+        if self.skip:
+            return
+        if re.fullmatch(r"h[1-6]", tag):
+            self.flush()
+            self.prefix = "#" * int(tag[1]) + " "
+        elif tag in BLOCKS:
+            self.flush()
+            if tag == "li":
+                self.prefix = "- "
+        elif tag == "br":
+            self.current.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title":
+            self.in_title = False
+        if tag in SKIPPED:
+            self.skip = max(self.skip - 1, 0)
+            return
+        if not self.skip and (re.fullmatch(r"h[1-6]", tag) or tag in BLOCKS):
+            self.flush()
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self.title.append(data)
+        elif not self.skip:
+            self.current.append(data)
+
+
+def html_text(markup: str) -> tuple[str, str | None]:
+    """An HTML page's text, with its headings as `#` lines, and its title (the <title>, else the first <h1>)."""
+    p = _HTMLText()
+    p.feed(markup)
+    p.close()
+    p.flush()
+    title = re.sub(r"\s+", " ", "".join(p.title)).strip() or p.h1
+    return "\n\n".join(p.blocks) + "\n", title
+
+
+def html_document(name: str, markup: str) -> Document:
+    """An HTML page as a document: its text (html_text), split at its headings like Markdown."""
+    text, title = html_text(markup)
+    if not text.strip():
+        raise ValueError("has no text to index")
+    return Document(name, title or Path(name).stem, text, hashlib.sha256(markup.encode()).hexdigest()[:16])
+
+
 def read_documents(folder: str | Path) -> tuple[list[Document], list[tuple[str, str]]]:
-    """Every .md, .txt and .pdf file in the folder. Returns the documents and the ones that failed, with why."""
+    """Every .md, .txt, .html and .pdf file in the folder. Returns the documents and the ones that failed, with why."""
     docs, failed = [], []
     for path in sorted(Path(folder).glob("*")):
         if path.suffix.lower() not in DOCUMENT_TYPES:
@@ -203,16 +318,9 @@ def read_documents(folder: str | Path) -> tuple[list[Document], list[tuple[str, 
             failed.append((path.name, f"could not be read: {exc}"))
             continue
         try:
-            meta, body = front_matter(text)
+            docs.append(html_document(path.name, text) if path.suffix.lower() in HTML_TYPES else text_document(path.name, text))
         except ValueError as exc:
-            failed.append((path.name, f"was not indexed because {exc}"))
-            continue
-        if not text[body:].strip():
-            failed.append((path.name, "is empty"))
-            continue
-        m = re.compile(r"^#\s+(.+)$", re.MULTILINE).search(text, body)
-        docs.append(Document(path.name, m.group(1).strip() if m else path.stem, text, hashlib.sha256(text.encode()).hexdigest()[:16],
-                             meta, body))
+            failed.append((path.name, str(exc)))
     return docs, failed
 
 
