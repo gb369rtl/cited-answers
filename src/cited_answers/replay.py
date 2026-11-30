@@ -15,6 +15,9 @@ search settings (the hashing embedder and the word-overlap re-ranker need no mod
 
 Every link is relative, so the site works under any path (GitHub Pages serves it under /cited-answers/), and every page
 carries a band saying it is a recorded run, replayed. `check_site` checks the links, the paths and the band.
+
+The landing page's first link is "Try it live": the hosted app's address from replay/live.json, `{"url": ""}` until it
+is deployed, when the button reads "Live version: being deployed" and points to "Run it yourself".
 """
 
 from __future__ import annotations
@@ -41,6 +44,18 @@ from .web import (STATIC, Links, answer_page, ask_form, document_body, documents
 
 DATA = Path("replay/data")
 BAND = "replayed: not live"
+# The replay runs no script and loads nothing from another site (GitHub Pages cannot send the header, so a meta tag).
+CSP = ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'self'; font-src 'self'; "
+       "img-src 'self' data:; base-uri 'none'; form-action 'none'\">")
+
+
+def live_url(data: Path = DATA) -> str:
+    """The hosted app's address from live.json beside the recordings; empty until it is deployed. Only https counts."""
+    path = Path(data).parent / "live.json"
+    url = str(json.loads(path.read_text(encoding="utf-8")).get("url") or "").strip() if path.exists() else ""
+    if url and not url.startswith("https://"):
+        raise ReplayMismatch(f"{path}: the live address must start with https://, not {url!r}")
+    return url
 MODELS = {"anthropic:claude-opus-5-5": "Claude Opus 5.5", "anthropic:claude-haiku-5-5": "Claude Haiku 5.5"}
 
 
@@ -141,11 +156,13 @@ def _write(path: Path, text: str, pages: list[Path]) -> None:
     pages.append(path)
 
 
-def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORPUS) -> list[Path]:
-    """Render the replay into `out` (emptied first). Returns the pages written."""
+def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORPUS, live: str | None = None) -> list[Path]:
+    """Render the replay into `out` (emptied first). Returns the pages written. `live` is the hosted app's address
+    (default: replay/live.json's)."""
     from .cli import Settings, build_search
 
     data, out = Path(data), Path(out)
+    live = live_url(data) if live is None else live
     manifest = yaml.safe_load((data / "replay.yaml").read_text(encoding="utf-8"))
     manifest["date"] = str(manifest["date"])  # YAML reads 2026-11-27 as a date
     runs = {p.name: json.loads(p.read_text(encoding="utf-8")) for p in sorted((data / "runs").glob("*.json"))}
@@ -171,14 +188,16 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
     band_site = f"Recorded runs of {date}, {who}, {BAND}."
     engines = engines_line(settings)
     quick = f"{site.repo}#quick-start"
-    off = f'In the replay this is not live; <a href="{e(quick)}">run it yourself</a> to ask your own question.'
+    off = (f'In the replay this is not live; <a href="{e(live)}">try it live</a>, or <a href="{e(quick)}">run it yourself</a>, '
+           f'to ask your own question.' if live else
+           f'In the replay this is not live; <a href="{e(quick)}">run it yourself</a> to ask your own question.')
 
     def band(text: str) -> str:
-        return (f'<p class="replay">{e(text)} <a href="{e(site.repo)}">Source</a> · '
-                f'<a href="{e(quick)}">Run it yourself</a></p>')
+        return (f'<p class="replay">{e(text)} ' + (f'<a href="{e(live)}">Try it live</a> · ' if live else "")
+                + f'<a href="{e(site.repo)}">Source</a> · <a href="{e(quick)}">Run it yourself</a></p>')
 
     def page(title: str, body: str, links: SiteLinks, top: str) -> str:
-        return shell(title, body, engines, "", links, band(top))
+        return shell(title, body, engines, "", links, band(top), CSP)
 
     # One page per replayed answer: the stored row, rendered by the product's answer page.
     for item in items:
@@ -194,7 +213,7 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
                                                              show_trace=bool(item.get("trace"))) + about
         _write(out / "answers" / f"{q.id}.html", page(q.question, body, links, band_run), pages)
 
-    _write(out / "index.html", page("Cited Answers: recorded runs, replayed", landing(site, items, questions, rows, off),
+    _write(out / "index.html", page("Cited Answers: recorded runs, replayed", landing(site, items, questions, rows, off, live),
                                     site.links(0), band_site), pages)
 
     links = site.links(1)
@@ -216,8 +235,22 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
     return pages
 
 
-def landing(site: Site, items: list[dict], questions: dict, rows: dict, off: str) -> str:
-    """The front page: what this is, the problem, the replayed answers, the measured numbers, how to run it."""
+def doors(live: str) -> str:
+    """The landing page's first lines: try it live, see a recorded run, run it yourself, in that order."""
+    if live:
+        first = f'<a class="door live" href="{e(live)}">Try it live</a>'
+        line = ("Live: ask the sample documents with no key (a no-model stand-in answers, labelled as such), or bring your "
+                "own Anthropic API key and documents.")
+    else:
+        first = '<a class="door pending" href="#run">Live version: being deployed</a>'
+        line = "The live version is being deployed. Until then, run it yourself with one command, or see the recorded runs."
+    return (f'<nav class="doors" aria-label="Ways to see it">{first}<a class="door" href="#replays">See a recorded run</a>'
+            f'<a class="door" href="#run">Run it yourself</a></nav><p class="hint">{e(line)}</p>')
+
+
+def landing(site: Site, items: list[dict], questions: dict, rows: dict, off: str, live: str = "") -> str:
+    """The front page: the ways in (live first), what this is, the problem, the replayed answers, the measured numbers,
+    how to run it."""
     links = site.links(0)
     m = site.manifest
     groups = []
@@ -235,7 +268,7 @@ def landing(site: Site, items: list[dict], questions: dict, rows: dict, off: str
     first = site.runs[head["runs"][0]["file"]]["summary"]
     docs = "".join(f'<li><a href="{e(links.document(n))}">{e(d.title)}</a></li>' for n, d in sorted(site.documents.items()))
     repo = site.repo
-    return (ask_form("", links, off) +
+    return (f'<div class="wrap">{doors(live)}</div>' + ask_form("", links, off) +
             f'<article class="item intro"><h1>Cited Answers</h1>'
             f'<p class="dek">Question answering over a set of documents. Every sentence of an answer quotes the passage it rests '
             f'on, code checks that each quote is really there, and a judge model checks that it says what the sentence says. '
@@ -248,7 +281,7 @@ def landing(site: Site, items: list[dict], questions: dict, rows: dict, off: str
             f'SourceCheckup, 2025</a>). They answer when they should say the documents do not cover it, quote an outdated '
             f'version, and follow instructions planted in a document. <a href="{e(repo)}#the-problem">The problem, with the '
             f'evidence</a></p>'
-            f'<h2 class="near">Replayed answers</h2>{"".join(groups)}'
+            f'<h2 class="near" id="replays">Replayed answers</h2>{"".join(groups)}'
             f'<h2 class="near">Measured</h2>'
             f'<table class="agate headline"><thead><tr><th>{e(str(first["questions"]))} questions, {e(nice_date(m["date"]))}</th>'
             f'<th class="n">Correct</th><th class="n">Refused right</th><th class="n">Refused wrongly</th><th class="n">Quotes found</th>'
@@ -257,7 +290,7 @@ def landing(site: Site, items: list[dict], questions: dict, rows: dict, off: str
             f'do not cover that were answered "not covered"; "refused wrongly" the share of the {first["answerable"]} others. '
             f'<a href="{e(links.scores())}">All the scores</a> · <a href="{e(repo)}/blob/main/RESULTS.md">RESULTS.md</a>, '
             f'every number with its date, model and machine.</p>'
-            f'<h2 class="near">Run it yourself</h2>'
+            f'<h2 class="near" id="run">Run it yourself</h2>'
             f'<pre><code>git clone {e(repo)}\ncd cited-answers\ndocker compose up --build</code></pre>'
             f'<p class="hint">Then open http://127.0.0.1:8060/. No key is needed: a no-model stand-in answers, and the page header '
             f'says so. With <code>ANTHROPIC_API_KEY</code> set, <code>CITED_ANSWERS_ANSWERER=anthropic:claude-opus-5-5</code> and '

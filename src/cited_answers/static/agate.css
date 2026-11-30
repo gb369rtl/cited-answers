@@ -137,3 +137,10 @@ form.end { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px;
   form.key .row { grid-template-columns: 1fr; }
   form.key .row button { justify-self: start; }
 }
+/* The replay's front door: try it live, see a recorded run, run it yourself. */
+nav.doors { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 6px; }
+a.door { display: inline-block; padding: 8px 16px; border: 1px solid var(--ink); color: var(--ink); font: 600 15px/22px var(--franklin); text-decoration: none; }
+a.door.live { background: var(--spot); border-color: var(--spot); color: var(--ground); }
+a.door.pending { background: var(--band); border-color: var(--rule-light); color: var(--ink-2); font-weight: 500; }
+a.door:hover { text-decoration: underline; }
+a.door.live:focus-visible { outline-color: var(--ink); }
