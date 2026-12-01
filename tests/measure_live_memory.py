@@ -74,10 +74,78 @@ def make_pdf(path: Path, chars: int, images: int, seed: int) -> None:
         b.close()
 
 
-def files(folder: Path) -> list[Path]:
+def office_files(folder: Path) -> tuple[Path, Path]:
+    """A Word file (prose and tables) and an Excel workbook (two sheets), each about 42,000 characters of text."""
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+    def p(t: str) -> str:
+        return f"<w:p><w:r><w:t xml:space=\"preserve\">{t.replace('&', 'and').replace('<', '')}</w:t></w:r></w:p>"
+
+    words = text_of(30_000, 6).split("\n\n")
+    rows = "".join("<w:tr>" + "".join(f"<w:tc>{p(c)}</w:tc>" for c in (f"R-{i}", f"Item {i}", words[i % len(words)][:60]))
+                   + "</w:tr>" for i in range(120))
+    body = "".join(p(x) for x in words) + f"<w:tbl>{rows}</w:tbl>"
+    docx = folder / "handbook.docx"
+    with zipfile_module().ZipFile(docx, "w") as z:
+        z.writestr("word/document.xml", f'<?xml version="1.0"?><w:document {w}><w:body>{body}</w:body></w:document>')
+    xlsx = folder / "sheet.xlsx"
+    sheets = []
+    for name, seed in (("Prices", 7), ("Notes", 8)):
+        rows = [["Code", "Item", "Note"]] + [[f"{name[0]}-{i}", f"Line {i}", line[:400]]
+                                             for i, line in enumerate(text_of(20_000, seed).split("\n\n"))]
+        sheets.append((name, rows))
+    write_xlsx(xlsx, sheets)
+    return docx, xlsx
+
+
+def write_xlsx(path: Path, sheets: list[tuple[str, list[list[str]]]]) -> None:
+    """A minimal workbook, written by hand (inline strings), so this script needs no spreadsheet library."""
+    from xml.sax.saxutils import escape
+
+    def col(i: int) -> str:
+        return "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i]
+
+    with zipfile_module().ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/'
+                   'content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships'
+                   '+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" '
+                   'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                   + "".join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-'
+                             f'officedocument.spreadsheetml.worksheet+xml"/>' for i in range(1, len(sheets) + 1)) + "</Types>")
+        z.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+                   'relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+                   'relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/'
+                   '2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+                   + "".join(f'<sheet name="{n}" sheetId="{i}" r:id="r{i}"/>' for i, (n, _) in enumerate(sheets, 1))
+                   + "</sheets></workbook>")
+        z.writestr("xl/_rels/workbook.xml.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/'
+                   'package/2006/relationships">' + "".join(
+                       f'<Relationship Id="r{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+                       f'worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1, len(sheets) + 1)) + "</Relationships>")
+        for i, (_, rows) in enumerate(sheets, 1):
+            data = "".join(f'<row r="{r}">' + "".join(f'<c r="{col(c)}{r}" t="inlineStr"><is><t>{escape(v)}</t></is></c>'
+                                                      for c, v in enumerate(row)) + "</row>" for r, row in enumerate(rows, 1))
+            z.writestr(f"xl/worksheets/sheet{i}.xml", '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/'
+                       f'spreadsheetml/2006/main"><sheetData>{data}</sheetData></worksheet>')
+
+
+def zipfile_module():
+    import zipfile
+
+    return zipfile
+
+
+def files(folder: Path, office: bool = False) -> list[Path]:
     a, b = folder / "report-a.pdf", folder / "report-b.pdf"
     make_pdf(a, 60_000, 9, 1)
     make_pdf(b, 60_000, 9, 2)
+    if office:
+        docx, xlsx = office_files(folder)
+        html = folder / "page.html"
+        html.write_text("<html><head><title>Page</title></head><body><h1>Page</h1>"
+                        + "".join(f"<p>{p}</p>" for p in text_of(42_000, 4).split("\n\n")) + "</body></html>", encoding="utf-8")
+        return [a, b, docx, html, xlsx]
     md, html, txt = folder / "handbook.md", folder / "page.html", folder / "notes.txt"
     md.write_text("# Handbook\n\n" + text_of(43_000, 3).replace("\n\n", "\n\n## Part\n\n", 20), encoding="utf-8")
     html.write_text("<html><head><title>Page</title></head><body><h1>Page</h1>"
@@ -117,6 +185,7 @@ def main() -> int:
     ap.add_argument("--container", default="ca-live")
     ap.add_argument("--url", default="http://127.0.0.1:8062")
     ap.add_argument("--questionnaire", type=Path, help="also run this questions file (CSV or XLSX) on the stand-in")
+    ap.add_argument("--office", action="store_true", help="upload a Word file and an Excel workbook in place of Markdown and text")
     args = ap.parse_args()
     seen: list[float] = []
     stats = subprocess.Popen(["docker", "stats", "--format", "{{.MemUsage}}", args.container], stdout=subprocess.PIPE, text=True)
@@ -125,7 +194,7 @@ def main() -> int:
     time.sleep(6)
     idle = min(x for x in seen if x) if seen else 0.0
     with tempfile.TemporaryDirectory() as tmp:
-        paths = files(Path(tmp))
+        paths = files(Path(tmp), args.office)
         size = sum(p.stat().st_size for p in paths)
         _, cookie = post(f"{args.url}/api/documents/samples", b"", "application/json", "")
         body, ctype = multipart([("files", p.name, p.read_bytes()) for p in paths])

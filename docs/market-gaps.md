@@ -127,3 +127,25 @@ finding a renamed document by its hash. In the live app the receipt is how an an
 **Still open.** A receipt is not signed: its own SHA-256 shows an edit, not who made it (signing would need a key the
 user holds). Support verdicts cannot be re-checked without the same judge model. No receipt for a whole questionnaire
 yet (its About sheet carries the documents' SHA-256, and each row's quotes carry offsets).
+
+## 6. Word, Excel and CSV, with tables kept whole
+
+**The gap.** "The hardest part in RAQ is document parsing ... once you start having tables, tables going multiple pages
+... that part becomes really hard and accuracy suffers" ([HN 46085800](https://news.ycombinator.com/item?id=46085800)).
+RAGFlow users ask to preview how Word and Excel files were parsed into blocks ([#9517](https://github.com/infiniflow/ragflow/issues/9517))
+and report cross-page tables highlighted only on their first page ([#16735](https://github.com/infiniflow/ragflow/issues/16735));
+an AnythingLLM user's 8 MB CSV was answered wrongly ([#3115](https://github.com/Mintplex-Labs/anything-llm/issues/3115));
+Glean shows tables as plain text in its deep citations ([Glean](https://developers.glean.com/guides/chat/deep-linked-citations)).
+NotebookLM added Word and Sheets in 2026, so this is table stakes ([Glasp](https://glasp.co/articles/notebooklm-2026)).
+Everyone parses these files; I found none that checks quotes against table cells.
+
+**What cited-answers does now.** `.docx`, `.xlsx` and `.csv` are read as text with headings and tables, each table a
+block of `| a | b |` rows. Splitting keeps a table whole in one passage when it fits in three, so a row never loses its
+header; a longer one is cut between rows and every piece names the columns. Quotes of a cell or a row are found by the
+usual check, and the reader draws the table with the quote marked in its cells. In the live app the files are parsed
+in the memory-limited child process (zip and XML bombs stop the child), and embedding is batched by characters, which
+kept the measured peak at 416-425 MiB with Word and Excel files in the session.
+
+**Still open.** Tables inside PDFs are still flattened (pypdf text). No OCR for scans. Merged cells, charts and text
+boxes are not read. The question set has no Office or table questions yet, so this parsing is tested by unit tests,
+not scored by the gate.
