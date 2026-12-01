@@ -55,6 +55,9 @@ class Links:
     def check(self) -> str:
         return "/check"
 
+    def questionnaire(self) -> str:
+        return "/questionnaire"
+
     def pdf(self, name: str, start: int, end: int) -> str | None:
         """A quote on its page of the original PDF (PDF.js in the browser); None where there is no such page."""
         return f"/documents/{quote(name)}/pdf?from={start}&to={end}"
@@ -71,7 +74,7 @@ def shell(title: str, body: str, engines: str = "", viewer: str = "", links: Lin
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title><link rel="icon" href="data:,">{head}
 <link rel="stylesheet" href="{e(links.static('agate.css'))}"></head><body>{top}
-<header class="mast"><a href="{e(links.home())}">Ask the documents</a><a href="{e(links.check())}">Check a draft</a><a href="{e(links.documents())}">Documents</a><a href="{e(links.scores())}">Scores</a>{line}</header>{body}</body></html>"""
+<header class="mast"><a href="{e(links.home())}">Ask the documents</a><a href="{e(links.check())}">Check a draft</a><a href="{e(links.questionnaire())}">Questionnaire</a><a href="{e(links.documents())}">Documents</a><a href="{e(links.scores())}">Scores</a>{line}</header>{body}</body></html>"""
 
 
 def nice_date(iso: str | None) -> str:
@@ -754,6 +757,76 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         if not text.strip():
             raise HTTPException(400, "the draft is empty")
         return run_check(text, viewer_of(request))
+
+    def questionnaire_page(v: Viewer, error: str = "") -> str:
+        err = f'<p class="notice refused">{e(error)}</p>' if error else ""
+        return page("Questionnaire", f'<article class="item intro"><h1>Questionnaire</h1><p class="dek">A spreadsheet of '
+                    f'questions in, a spreadsheet of checked answers out: every answer quotes its passage, each quote is found '
+                    f'in code, and a question the documents do not cover is a "not covered" row.</p>{err}'
+                    f'<form class="upload" action="/questionnaire" method="post" enctype="multipart/form-data">'
+                    f'<label for="qfile">Questions: a .csv or .xlsx file</label>'
+                    f'<input id="qfile" name="file" type="file" accept=".csv,.xlsx" required>'
+                    f'<label for="qcap">Stop before the run could pass (US$, priced models)</label>'
+                    f'<input id="qcap" name="cap" type="number" min="0.01" step="0.01" value="1.00">'
+                    f'<button>Answer and download the .xlsx</button>'
+                    f'<p class="hint">Answered by {e(line.split(" · ")[0].removeprefix("Answers by "))}. The questions are '
+                    f'read from the column headed Question, or the first column of text; the other columns are kept. Up to '
+                    f'500 questions. From a terminal: <code>cited-answers questionnaire FILE</code>.</p></form></article>', v)
+
+    @api.get("/questionnaire", response_class=HTMLResponse)
+    def questionnaire_get(request: Request) -> str:
+        return questionnaire_page(viewer_of(request))
+
+    @api.post("/questionnaire", response_model=None)
+    async def questionnaire_post(request: Request, file: UploadFile = File(...), cap: float = Form(1.0)):
+        """Answer a questions file with the server's own answerer and judge; the answers come back as an .xlsx download."""
+        from fastapi.concurrency import run_in_threadpool
+        from fastapi.responses import Response
+
+        from .mcp_server import answer_models
+        from .questionnaire import (Counted, QuestionnaireError, about_sheet, answer_all, question_bound, read_questions,
+                                    write_xlsx)
+
+        v = viewer_of(request)
+        data = await file.read(5_000_001)
+        try:
+            if len(data) > 5_000_000:
+                raise QuestionnaireError("the file is larger than 5 MB")
+            q = read_questions(file.filename or "", data)
+        except QuestionnaireError as exc:
+            return HTMLResponse(questionnaire_page(v, f"{file.filename}: {exc}."), status_code=400)
+        counted_llm = Counted(llm)
+        counted_judge = Counted(judge) if judge else None
+        bound = question_bound(counted_llm, counted_judge)
+
+        def spent() -> float | None:
+            costs = [m.cost for m in (counted_llm, counted_judge) if m is not None]
+            return None if any(c is None for c in costs) else sum(costs)
+
+        def stop() -> str | None:
+            so_far = spent()
+            if bound is not None and so_far is not None and so_far + bound[1] > cap:
+                return f"stopped: the next question could take the run past the cap of ${cap:.2f}"
+            return None
+
+        def answer_one(question: str):
+            before = spent()
+            with lock:
+                reply = ask(question, store, embedder, reranker, counted_llm, SearchSettings(mode=settings.mode, send=settings.send),
+                            judge=counted_judge, on_unsupported=settings.support_mode, viewer=v)
+            after = spent()
+            return reply, (after - before) if before is not None and after is not None else None
+
+        def run() -> bytes:
+            rows = answer_all(q.questions, answer_one, store, visible(v), stop=stop, heuristic=judge is None)
+            return write_xlsx(q, rows, about_sheet(settings.answerer if settings.answerer != "extractive" else
+                                                   "the no-model stand-in", settings.judge or "the heuristic stand-in",
+                                                   visible(v), rows, file.filename or "questions"))
+
+        xlsx = await run_in_threadpool(run)
+        stem = re.sub(r"[^A-Za-z0-9._ -]+", "", Path(file.filename or "questions").stem)[:60] or "questions"
+        return Response(xlsx, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{stem} - answers.xlsx"'})
 
     @api.get("/api/ask")
     def api_ask(request: Request, q: str = Query(..., min_length=1)) -> dict[str, Any]:
