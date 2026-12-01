@@ -5,6 +5,7 @@
     cited-answers check --quote "..." [--quote "..."] [--corpus FOLDER] [--json]  quotes found in the documents, no model
     cited-answers check DRAFT.md [--corpus FOLDER] [--json]   every quotation in a draft found or flagged, no model
     cited-answers questionnaire QUESTIONS.xlsx [--corpus FOLDER] [--out ANSWERS.xlsx] [--cap 1.00]
+    cited-answers changes OLD.md [--to NEW.md] [--corpus FOLDER] [--json]   what changed between two versions, no model
     cited-answers verify RECEIPT.json --docs FOLDER     re-check an answer's or a check's receipt against the documents
     cited-answers mcp [--corpus FOLDER]     the MCP server over stdio (also the cited-answers-mcp command)
     cited-answers score [--out results/run.json] [settings]
@@ -171,6 +172,8 @@ def library_command(args, s: Settings) -> int:
         print(f"No documents could be read in {args.corpus}.", file=sys.stderr)
         return 2
     emit = (lambda data: print(json.dumps(data, indent=1, ensure_ascii=False))) if args.json else None
+    if args.command == "changes":
+        return changes_command(args, lib, emit)
     if args.command == "search":
         passages = lib.search(args.query, args.limit)
         if emit:
@@ -288,6 +291,32 @@ def questionnaire_command(args, s: Settings) -> int:
     cost = ("local model, no API cost" if local else f"${sm['cost_usd']:.4f}" if sm["cost_usd"] is not None else "unknown")
     print(f"{sm['answered']} answered, {sm['not_covered']} not covered, {sm['not_answered']} not answered; "
           f"{sm['quotes']} quotes, every one found in its passage; cost {cost}. Written to {out}")
+    return 0
+
+
+def changes_command(args, lib, emit) -> int:
+    """cited-answers changes OLD [--to NEW]: the two versions' own sentences, side by side."""
+    from .versions import compare_json
+
+    old = lib.documents.get(args.document)
+    new = lib.documents.get(args.to or (old.meta.superseded_by if old else "") or "")
+    if old is None or new is None:
+        named = sorted(n for n, d in lib.documents.items() if d.meta.superseded_by)
+        print(f"No such pair: give a document that names its replacement in superseded_by ({', '.join(named) or 'none here'}), "
+              f"or --to the newer one.", file=sys.stderr)
+        return 2
+    data = compare_json(old, new)
+    if emit:
+        emit(data)
+        return 0
+    print(f"From {old.title} ({old.name}) to {new.title} ({new.name}): {len(data['changes'])} changes, "
+          f"{data['unchanged_sentences']} sentences the same. No model was used.")
+    for c in data["changes"]:
+        print(f"\n[{c['kind']}] {c['section']}")
+        for p in c["old"]:
+            print(f"  - {p['text']}")
+        for p in c["new"]:
+            print(f"  + {p['text']}")
     return 0
 
 
@@ -455,6 +484,11 @@ def main(argv: list[str] | None = None) -> int:
     qn.add_argument("--yes", action="store_true", help="answer without asking after showing the estimate")
     corpus_arg(qn)
     settings_args(qn)
+    cg = sub.add_parser("changes", help="what changed between two versions of a document; no model")
+    cg.add_argument("document", help="the older version (by name in the folder)")
+    cg.add_argument("--to", default="", help="the newer version (default: the one the document names in superseded_by)")
+    corpus_arg(cg)
+    settings_args(cg)
     vf = sub.add_parser("verify", help="re-check a receipt's quotes against a folder of the documents")
     vf.add_argument("receipt", type=Path, help="the receipt: .json, or the .html page holding it")
     vf.add_argument("--docs", type=Path, required=True, help="the folder holding the documents (read recursively)")
@@ -513,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
         return mcp_main((["--corpus", str(args.corpus)] if args.corpus else []) + [x for r in args.root for x in ("--root", str(r))])
     s = Settings(**{f: getattr(args, f) for f in asdict(Settings()) if hasattr(args, f)})
 
-    if args.command in ("ask", "search", "check"):
+    if args.command in ("ask", "search", "check", "changes"):
         return library_command(args, s)
     if args.command == "questionnaire":
         return questionnaire_command(args, s)

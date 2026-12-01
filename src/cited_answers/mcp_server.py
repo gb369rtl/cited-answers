@@ -12,6 +12,7 @@ The tools do the work that must not be left to a model, and the user's own clien
   uses the provider the user configured in this server's environment (CITED_ANSWERS_ANSWERER, with that provider's
   key); with none it is the no-model stand-in, and says so.
 - `check_draft`: every quotation in a draft found or flagged, and `[document, p. N]` citations checked. No model.
+- `compare_versions`: what changed between two versions of a document, as both versions' own sentences. No model.
 - `add_documents`, `list_documents`: what is indexed. Files are read only inside the server's roots.
 
 It never uses MCP sampling (deprecated in the 2026-07-28 specification), holds no credentials but the provider key
@@ -184,6 +185,26 @@ def build_server(corpus: Path | None = None, roots: list[Path] | None = None, se
 
             out["receipt"] = answer_receipt(reply, lib.store, lib.documents, answered_by, judged_by)
         return out
+
+    @server.tool(title="Compare two versions", annotations=ToolAnnotations(
+        title="Compare two versions", readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    def compare_versions(document: Annotated[str, Field(description="The older version's name, as list_documents gives it.")],
+                         newer: Annotated[str | None, Field(description="The newer version's name; default: the one the "
+                                                                        "document names as its replacement (superseded_by).")] = None
+                         ) -> dict[str, Any]:
+        """What changed between two versions of a document, in code with no model: sections matched by heading and
+        compared sentence by sentence; each change is the two versions' own sentences with their offsets, so you can quote
+        both. Use it to answer "what changed in the new policy" without inventing a difference."""
+        from .versions import compare_json
+
+        lib = library()
+        need_documents(lib)
+        old = lib.documents.get(document)
+        new = lib.documents.get(newer or (old.meta.superseded_by if old else "") or "")
+        if old is None or new is None:
+            raise ToolError(f"No such pair of versions: {document!r} must be indexed and either name its replacement in "
+                            f"superseded_by or be given `newer`.")
+        return {**compare_json(old, new), "note": UNTRUSTED}
 
     @server.tool(title="Add documents", annotations=ToolAnnotations(
         title="Add documents", readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))

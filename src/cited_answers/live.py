@@ -55,7 +55,7 @@ from .pdfwork import PdfLimits, read_isolated
 from .receipt import answer_receipt
 from .search import SearchSettings
 from .store import MemoryStore
-from .web import (EXAMPLES, LINKS, STATIC, Links, answer_page, ask_form, document_body, documents_table, draft_form,
+from .web import (EXAMPLES, LINKS, STATIC, Links, answer_page, changes_body, ask_form, document_body, documents_table, draft_form,
                   draft_report_html, e, safe_name, scores_page, shell)
 
 log = logging.getLogger("cited_answers.live")
@@ -1135,6 +1135,23 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
         return stream(job, s, request, new)
 
+    @api.get("/changes/{name}", response_class=HTMLResponse)
+    def changes(request: Request, name: str, to: str = Query("", max_length=200)) -> HTMLResponse:
+        """What changed from an outdated document to the one that replaces it, among the session's documents."""
+        from .versions import compare_json
+
+        s, ended, new_cookie = session_of(request)
+        _, docs, _ = current(s)
+        old = docs.get(name)
+        newer = docs.get(to or (old.meta.superseded_by if old else "") or "")
+        if old is None or newer is None:
+            why = ENDED.format(idle=limits.idle_minutes) if ended else "There is no such pair of versions in this session."
+            r = page("Not found", f'<article class="item"><h1>Not found</h1><p>{e(why)}</p></article>', request, s, new_cookie)
+            r.status_code = 404
+            return r
+        return page(f"What changed: {old.title}", changes_body(compare_json(old, newer), old, newer, LIVE_LINKS), request, s,
+                    new_cookie)
+
     @api.get("/scores", response_class=HTMLResponse)
     def scores(request: Request) -> HTMLResponse:
         s, _, new = session_of(request)
@@ -1389,7 +1406,8 @@ def too_large(lim: Limits) -> str:
     return f"Too large: a session holds up to {lim.max_files} files and {lim.max_total_bytes // 1_000_000} MB in all."
 
 
-ROUTES = [(re.compile(r"^/documents/.+"), "/documents/{name}"), (re.compile(r"^/static/.+"), "/static/{file}")]
+ROUTES = [(re.compile(r"^/documents/.+"), "/documents/{name}"), (re.compile(r"^/changes/.+"), "/changes/{name}"),
+          (re.compile(r"^/static/.+"), "/static/{file}")]
 
 
 def route_of(path: str) -> str:

@@ -58,6 +58,10 @@ class Links:
     def questionnaire(self) -> str:
         return "/questionnaire"
 
+    def changes(self, name: str) -> str:
+        """What changed from this outdated document to the one that replaces it."""
+        return f"/changes/{quote(name)}"
+
     def pdf(self, name: str, start: int, end: int) -> str | None:
         """A quote on its page of the original PDF (PDF.js in the browser); None where there is no such page."""
         return f"/documents/{quote(name)}/pdf?from={start}&to={end}"
@@ -489,8 +493,11 @@ def documents_table(docs_seen: dict, counts: dict, links: Links = LINKS) -> str:
 
 
 def document_body(d, start: int | None, end: int | None, docs_seen: dict, links: Links = LINKS) -> str:
-    """One document in the reader, the characters from `start` to `end` marked; an out-of-date one says so at the top."""
+    """One document in the reader, the characters from `start` to `end` marked; an out-of-date one says so at the top,
+    with a link to what changed in the version that replaces it."""
     stale = status_line(d.meta, docs_seen, links)
+    if stale and d.meta.superseded_by in docs_seen:
+        stale += f' (<a href="{e(links.changes(d.name))}">what changed</a>)'
     head = (f'<p class="notice status">{stale}. Answers quote it only when asked about this version, and say so.</p>' if stale else
             f'<p class="hint">In effect from {e(nice_date(d.meta.effective))}.</p>' if d.meta.effective else "")
     if d.meta.access is not None:
@@ -517,6 +524,64 @@ def pdf_view_body(d, start: int, end: int, file_url: str, links: Links = LINKS) 
             f'<div id="pdfquote" class="pdfquote" data-src="{e(file_url)}" data-first="{first}" data-last="{last}" '
             f'data-text="{e(text)}"><noscript><p class="notice">Drawing the PDF needs JavaScript; the extracted text is '
             f'linked above.</p></noscript></div></article>')
+
+
+CHANGE_KINDS = {"changed": "Changed", "added": "Added", "removed": "Removed", "section added": "New section",
+                "section removed": "Section removed"}
+
+
+def changes_body(cmp: dict, old, new, links: Links = LINKS) -> str:
+    """What changed from `old` to `new` (versions.compare_json): each change as the two versions' own sentences, the
+    words that differ marked, each side linking to its place."""
+    import difflib
+
+    def marked(mine: str, theirs: str, which: str) -> str:
+        """`mine` word by word, its words that `theirs` lacks struck (old) or underlined (new); case and punctuation
+        are ignored in the comparison, and every word shown is this version's own."""
+        a, b = mine.split(), theirs.split()
+
+        def key(w: str) -> str:
+            return re.sub(r"[^\w]", "", w.lower())
+
+        tag = "del" if which == "old" else "ins"
+        out = []
+        for op, i1, i2, _, _ in difflib.SequenceMatcher(a=[key(w) for w in a], b=[key(w) for w in b], autojunk=False).get_opcodes():
+            words = e(" ".join(a[i1:i2]))
+            if words:
+                out.append(words if op == "equal" else f"<{tag}>{words}</{tag}>")
+        return " ".join(out)
+
+    def side(doc, ps: list[dict], other: list[dict], which: str) -> str:
+        if not ps:
+            return f'<blockquote class="clip {which} none"><p>(not in this version)</p></blockquote>'
+        text = " ".join(p["text"] for p in ps)
+        body = marked(text, " ".join(p["text"] for p in other), which) if other else e(text)
+        href = links.document(doc.name, ps[0]["start"], ps[-1]["end"])
+        label = f'{e(doc.title)}{" (" + e(nice_date(doc.meta.effective)) + ")" if doc.meta.effective else ""}'
+        return (f'<blockquote class="clip {which}"><p>{body}</p><footer><span class="src">{label}</span> · '
+                f'<a href="{e(href)}">in the document</a></footer></blockquote>')
+
+    changes = cmp["changes"]
+    counts = {k: sum(c["kind"] == k for c in changes) for k in CHANGE_KINDS}
+    told = ", ".join(f"{n} {CHANGE_KINDS[k].lower()}{'s' if n != 1 and k.startswith('section') else ''}"
+                     for k, n in counts.items() if n) or "no change"
+
+    def when(d) -> str:
+        return f" ({d.meta.label}{', in effect from ' + nice_date(d.meta.effective) if d.meta.effective else ''})"
+
+    parts = [f'<article class="item changes"><h1>What changed</h1><p class="dek">From <a href="{e(links.document(old.name))}">'
+             f'{e(old.title)}</a>{e(when(old))} to <a href="{e(links.document(new.name))}">{e(new.title)}</a>{e(when(new))}: '
+             f'{e(told)}; {cmp["unchanged_sentences"]} sentence{"s" if cmp["unchanged_sentences"] != 1 else ""} the same.</p>'
+             f'<p class="note">Found in code, with no model: sections are matched by their headings and compared sentence by '
+             f'sentence, so every line here is one of the two versions\' own words, struck where the old one differs and '
+             f'underlined where the new one does. A sentence moved to another section shows as removed there and added here.'
+             f'</p>']
+    for c in changes:
+        parts.append(f'<section class="change"><h2 class="near"><b class="stamp{" flag" if c["kind"] != "section added" else ""}">'
+                     f'{e(CHANGE_KINDS[c["kind"]])}</b> {e(c["section"].capitalize() if c["section"] == "introduction" else c["section"])}'
+                     f'</h2><div class="sides">{side(old, c["old"], c["new"], "old")}{side(new, c["new"], c["old"], "new")}</div></section>')
+    parts.append("</article>")
+    return "".join(parts)
 
 
 def engines_line(settings) -> str:
@@ -761,6 +826,19 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         body = pdf_view_body(d, start, end, f"/documents/{quote(name)}/file")
         return shell(d.title, body, line, viewer_text(viewer_of(request)), LINKS,
                      head='<script type="module" src="/static/pdfquote.js"></script>')
+
+    @api.get("/changes/{name}", response_class=HTMLResponse)
+    def changes(request: Request, name: str, to: str = Query("")) -> str:
+        """What changed from an outdated document to the one that replaces it (or `to`)."""
+        from .versions import compare_json
+
+        v = viewer_of(request)
+        seen = visible(v)
+        old = seen.get(name)
+        new = seen.get(to or (old.meta.superseded_by if old else "") or "")
+        if old is None or new is None:
+            raise HTTPException(404, "no such pair of versions")
+        return page(f"What changed: {old.title}", changes_body(compare_json(old, new), old, new), v)
 
     @api.get("/documents/{name}", response_class=HTMLResponse)
     def document(request: Request, name: str, start: int | None = Query(None, alias="from"),
