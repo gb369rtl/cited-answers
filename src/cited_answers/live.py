@@ -52,7 +52,7 @@ from .llm.prices import price_for
 from .pdfwork import PdfLimits, read_isolated
 from .search import SearchSettings
 from .store import MemoryStore
-from .web import (EXAMPLES, LINKS, STATIC, answer_page, ask_form, document_body, documents_table, draft_form,
+from .web import (EXAMPLES, LINKS, STATIC, Links, answer_page, ask_form, document_body, documents_table, draft_form,
                   draft_report_html, e, safe_name, scores_page, shell)
 
 log = logging.getLogger("cited_answers.live")
@@ -523,6 +523,18 @@ def check_batch(files: list[tuple[str, bytes]], own: Own | None, limits: Limits 
 
 # ---- the pages ----
 
+
+class LiveLinks(Links):
+    """The live app's links. A PDF quote's link opens the text reader; the page's script (live.js) turns it into the PDF
+    page drawn in the browser from the visitor's own copy of the file, which never leaves their tab again: the server
+    keeps only the text it extracted, so showing the original costs it no memory."""
+
+    def pdf(self, name: str, start: int, end: int) -> str | None:
+        return self.document(name, start, end)
+
+
+LIVE_LINKS = LiveLinks()
+
 ENGINES = ("Answers by Claude on your key, or the no-model stand-in · support checked by Claude Haiku 5.5, or the heuristic "
            "stand-in · search hybrid · embeddings {embedder}, run on this server · re-rank {rerank} · index in memory, per session")
 
@@ -784,7 +796,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
     def answer_with_standin(q: str, st, docs: dict):
         reply = ask(q, st, embedder, reranker, extractive_llm(), search_settings, judge=None, on_unsupported="flag")
-        return labelled(answer_page(q, reply, st, docs), standin_label())
+        return labelled(answer_page(q, reply, st, docs, LIVE_LINKS), standin_label())
 
     # -- pages --
 
@@ -887,7 +899,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             with s.lock:
                 st, docs, _ = current(s)
                 report = check_draft(text, Library.over(st, docs)).as_dict()
-                return draft_report_html(report, docs), report
+                return draft_report_html(report, docs, LIVE_LINKS), report
 
         try:
             html_report, _ = await run_in_threadpool(run)
@@ -980,7 +992,8 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                     emit({"stage": "No key: the no-model stand-in answers."})
                     reply = ask(q, st, embedder, reranker, extractive_llm(), search_settings, judge=None, on_unsupported="flag",
                                 progress=progress)
-                    return {"html": labelled(answer_page(q, reply, st, docs), standin_label()), "standin": True, "left": left}
+                    return {"html": labelled(answer_page(q, reply, st, docs, LIVE_LINKS), standin_label()), "standin": True,
+                            "left": left}
                 emit({"stage": "Checking your key with Anthropic (this costs nothing)…"})
                 client = anthropic_client(key, url)
                 try:
@@ -1000,7 +1013,8 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 finally:
                     client.close()
                     del client
-                return {"html": labelled(answer_page(q, reply, st, docs), model_label(model, meter.usage)), "spend": spend(meter.usage),
+                return {"html": labelled(answer_page(q, reply, st, docs, LIVE_LINKS), model_label(model, meter.usage)),
+                        "spend": spend(meter.usage),
                         "session_spend": spend(s.spent), "left": left}
 
         return stream(job, s, request, new)

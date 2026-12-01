@@ -183,7 +183,8 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
 
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(STATIC, out / "static", ignore=shutil.ignore_patterns("__pycache__"))
+    # The replay has no PDFs and runs no script, so PDF.js and the live page's scripts stay out of it.
+    shutil.copytree(STATIC, out / "static", ignore=shutil.ignore_patterns("__pycache__", "pdfjs", "*.js"))
     pages: list[Path] = []
     date = nice_date(manifest["date"])
     who = f"{model_name(settings.answerer)} answering and {model_name(settings.judge)} checking support"
