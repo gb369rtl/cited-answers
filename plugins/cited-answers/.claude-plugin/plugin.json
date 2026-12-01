@@ -10,7 +10,7 @@
     "documents": {
       "type": "directory",
       "title": "Documents folder",
-      "description": "The folder cited-answers reads at start (recursively): Markdown, text, HTML and PDF. Leave empty to add documents during a session.",
+      "description": "The folder cited-answers reads at start (recursively): Markdown, text, HTML, PDF, Word, Excel and CSV. Leave empty to add documents during a session.",
       "required": false
     },
     "answerer": {

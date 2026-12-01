@@ -306,6 +306,9 @@ def render_document(text: str, start: int | None, end: int | None, begin: int = 
             return _marked(t, offset, start, end)
 
         level = len(body) - len(body.lstrip("#"))
+        if body.startswith("|") and all(line.lstrip().startswith("|") for line in body.split("\n")):
+            out.append(_table_html(body, b0, start, end))
+            continue
         if level and body[level:level + 1] == " ":
             tag = f"h{min(level + 1, 4)}"
             out.append(f"<{tag}>{marked(body[level + 1:], b0 + level + 1)}</{tag}>")
@@ -320,7 +323,7 @@ DRAFT_HOW = ("Paste a draft (a brief, a report, an AI's answer) or choose its fi
              "as [document] or [document, p. 3]; its quotations must then be in that document, on that page.")
 
 
-def draft_form(text: str = "", links: Links = LINKS, off: str = "", file_types: str = ".txt,.md,.html,.htm,.pdf",
+def draft_form(text: str = "", links: Links = LINKS, off: str = "", file_types: str = ".txt,.md,.html,.htm,.pdf,.docx",
                method: str = "post") -> str:
     """The draft box. With `off` (a sentence of HTML), it is shown disabled, with that sentence under it."""
     dis = " disabled" if off else ""
@@ -437,6 +440,36 @@ def draft_report_html(report: dict, documents: dict, links: Links = LINKS, title
     return "".join(parts)
 
 
+SEPARATOR_ROW = re.compile(r"^\|[\s:|-]+\|$")  # a Markdown table's |---|---| line
+
+
+def _table_html(block: str, offset: int, start: int | None, end: int | None) -> str:
+    """Table rows (`| a | b |`, as office.py writes them, or a Markdown table) as a table, with any marked characters
+    marked inside their cells; the first row is the header."""
+    rows, pos = [], offset
+    for line in block.split("\n"):
+        line_start = pos
+        pos += len(line) + 1
+        if SEPARATOR_ROW.match(line.strip()):
+            continue
+        cells, i = [], line.index("|") + 1
+        while True:
+            j = line.find("|", i)
+            if j < 0:
+                break
+            raw = line[i:j]
+            lead = len(raw) - len(raw.lstrip())
+            text = raw.strip()
+            cells.append(_marked(text, line_start + i + lead, start, end))
+            i = j + 1
+        rows.append(cells)
+    if not rows:
+        return ""
+    head = "".join(f"<th>{c}</th>" for c in rows[0])
+    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows[1:])
+    return f'<table class="agate doctable"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+
+
 def ask_form(q: str = "", links: Links = LINKS, off: str = "") -> str:
     """The question box. With `off` (a sentence of HTML), it is shown disabled, with that sentence under it."""
     dis = " disabled" if off else ""
@@ -466,6 +499,9 @@ def document_body(d, start: int | None, end: int | None, docs_seen: dict, links:
         head += '<p class="hint">Text extracted from the PDF, page by page; layout, tables and pictures are not kept.</p>'
     elif d.name.lower().endswith(HTML_TYPES):
         head += '<p class="hint">Text taken from the HTML page, its headings kept; layout, links and pictures are not.</p>'
+    elif d.name.lower().endswith((".docx", ".xlsx", ".csv")):
+        head += ('<p class="hint">Text taken from the file, its headings and tables kept, each table as one block of rows; '
+                 'formatting and pictures are not.</p>')
     text = render_pdf(d, start, end) if d.pages else render_document(d.text, start, end, d.body_start)
     return f'<article class="item doc">{head}{text}</article>'
 
@@ -497,7 +533,7 @@ MAX_PDF_BYTES = 20_000_000
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.[a-z]{2,4}$")
 
 
-def safe_name(filename: str, types: tuple[str, ...] = (".md", ".txt", ".pdf")) -> str | None:
+def safe_name(filename: str, types: tuple[str, ...] = (".md", ".txt", ".pdf", ".docx", ".xlsx", ".csv")) -> str | None:
     """The file's own name if it is a plain name with one of `types` (.md, .txt or .pdf here), else None: no folders, no
     hidden files. The hosted app also takes .html."""
     name = Path(filename or "").name.replace(" ", "-")
@@ -522,6 +558,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
 
     from .cli import build
     from .ingest import pdf_text, read_documents
+    from .office import office_text
     from .pipeline import CORPUS, ask, index
     from .receipt import answer_receipt
 
@@ -665,18 +702,18 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         added, refused = [], []
         for f in files:
             name = safe_name(f.filename or "")
-            limit = MAX_PDF_BYTES if name and name.endswith(".pdf") else MAX_UPLOAD_BYTES
+            limit = MAX_PDF_BYTES if name and name.endswith((".pdf", ".docx", ".xlsx")) else MAX_UPLOAD_BYTES
             data = await f.read(limit + 1)
             if name is None:
-                refused.append(f"{f.filename} (only .md, .txt and .pdf files with a plain name)")
+                refused.append(f"{f.filename} (only .md, .txt, .pdf, .docx, .xlsx and .csv files with a plain name)")
             elif (corpus / name).exists() and not (name in documents and v.can_see(documents[name].meta)) and (
                     name in documents or groups_header):  # never replace a document the uploader cannot read
                 refused.append(f"{name} (that name is taken)")
             elif len(data) > limit:
                 refused.append(f"{name} (larger than {limit // 1_000_000} MB)")
-            elif name.endswith(".pdf"):
-                try:
-                    pdf_text(data)  # refuse a PDF with no text before writing anything
+            elif name.endswith((".pdf", ".docx", ".xlsx", ".csv")):
+                try:  # refuse a file with no text, or that cannot be read, before writing anything
+                    pdf_text(data) if name.endswith(".pdf") else office_text(name, data)
                 except ValueError as exc:
                     refused.append(f"{name} ({exc})")
                     continue

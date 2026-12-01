@@ -181,3 +181,7 @@ dialog.pdfdialog input[type=file] { font: 14px var(--franklin); }
 /* A receipt to download: the answer's quotes, places and document hashes, re-checkable by anyone with the documents. */
 p.receipt { margin: 20px 0 0; padding: 8px 12px; border-left: 3px solid var(--ink); background: var(--band); font-size: 14px; line-height: 21px; }
 p.receipt code { overflow-wrap: anywhere; }
+
+/* A document's table in the reader (Word, Excel, CSV, Markdown), the quote marked in its cells. */
+table.doctable { margin: 8px 0 16px; font: 14px/20px var(--franklin); display: block; overflow-x: auto; }
+table.doctable th, table.doctable td { white-space: normal; vertical-align: top; }

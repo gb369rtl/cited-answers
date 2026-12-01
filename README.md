@@ -14,7 +14,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - Each quote links to its document with the quoted words marked, so a reader can check it in context, and a quote from a PDF also to its original page, drawn in the browser by PDF.js with the quote marked ([The quote on its PDF page](#the-quote-on-its-pdf-page)).
 - Documents can be restricted to groups. Behind a single-sign-on proxy, a user's groups come from a trusted header, and passages they may not read are left out of both searches, so they never reach the model, the page or the API.
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
-- Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
+- Add your own Markdown, text, PDF, Word, Excel or CSV documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page; a table in Word, Excel or CSV is kept whole as one passage, so a row is never cut from its header ([Word, Excel and CSV](#word-excel-and-csv-tables-kept-whole)).
 - An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
 - Check a draft: every quotation in a brief, report or AI answer found word for word in the documents or flagged with the closest text and the words that differ, in code, with no model and no key ([Check a draft](#check-a-draft)).
 - A questionnaire mode: a CSV or Excel file of questions in, a spreadsheet of checked answers out, with "not covered" rows, every quote's place, an estimate before it starts and a spending cap ([Questionnaire](#questionnaire)).
@@ -41,7 +41,7 @@ People who put a company's policies, manuals or knowledge base behind a question
 
 ### Not solved yet
 
-- **Office files, tables and scans.** Only Markdown, plain text and a PDF's text layer are read; layout and tables are flattened, and a scan is refused. It would take parsers for Word and spreadsheet files that keep character offsets, splitting that keeps a table together, OCR, and questions that test the parsing.
+- **Scans, and tables inside PDFs.** Word, Excel and CSV tables are kept whole, but a PDF's text layer is read as text, so its tables are flattened, and a scan is refused. It would take a layout-aware PDF reader, OCR, and questions in the question set that test the parsing (there are no Office files or tables among the sample documents yet).
 - **Poisoned documents.** A poisoned passage passes the quote check, because its quote really is in the corpus; the check proves where a quote is, not that its document is right. It would take a review step for uploads, a trust or source label shown beside each quote, and a scan for instruction-like text.
 - **Citations attached after the fact.** A sentence can rest on a real quote that the answerer did not actually use ([Wallat et al., 2025](https://arxiv.org/abs/2412.18004)). Catching that would take answering again without the cited passage and comparing.
 - **The judge's own errors.** One Claude model checks another's sentences. It would take a judge from another model family and a sample of sentences labelled by people.
@@ -154,6 +154,18 @@ uv run cited-answers verify answer.html --docs ~/policies
 
 The links are data URLs, so they work without a script and the server keeps nothing; in the live app, whose sessions are deleted after 30 minutes idle, a receipt is how an answer is shared. The MCP tools `ask` and `check_draft` return one with `"receipt": true`.
 
+## Word, Excel and CSV, tables kept whole
+
+Word (`.docx`), Excel (`.xlsx`) and CSV files are read as text that keeps their structure: headings as headings (Word's Heading 1-6 and Title styles, one per Excel sheet), paragraphs, list items, and every table as one block of rows, `| Roof | Landlord | 30 days |`, one row per line. That text is what is searched, quoted and shown, so a quote can be a cell or a row, and the reader draws the table with the quote marked in its cells.
+
+<img src="docs/table.png" alt="A Word document in the reader: its table drawn as a table, with a quoted row marked cell by cell" width="560">
+
+- **A table stays whole.** Splitting never cuts a table that fits in three passages: the passage ends before it, or holds all of it, so a row is never separated from its header. A longer table is cut between rows, and every later piece names the columns in its section ("Prices (table continued; columns: Item | Price | Since)"), which the answerer sees. Documents without tables split exactly as before (checked on the sample documents at three passage sizes).
+- **How they are read.** A `.docx` with the standard library's zip reader and [defusedxml](https://pypi.org/project/defusedxml/), after checking that it unpacks to at most 60 MB; tracked deletions, comments, headers and footers are left out. An `.xlsx` with [openpyxl](https://pypi.org/project/openpyxl/), read-only, every formula as its saved value (never run). A CSV's delimiter (comma, semicolon or tab) is detected. Like a PDF, such a file cannot hold front matter, so its status and access go in `report.docx.yaml` beside it.
+- **In the live app** they are read in the same child process as PDFs, with its own memory and CPU limits, so a zip bomb or an XML bomb stops the child, not the server. Embedding is batched by characters rather than by count, because a table kept whole makes a longer passage.
+- Word drafts can be checked too: "Check a draft" and `cited-answers check` take a `.docx`.
+- **Not handled:** merged cells are read as separate cells; charts, pictures and text boxes are not read; an `.xls` (the old format) or `.doc` must be saved as `.xlsx` or `.docx`. Search by meaning sees the first 512 tokens of a long table passage (the embedding model's limit); search by words sees all of it.
+
 ## The quote on its PDF page
 
 A quote from a PDF links to its place in the text extracted from it, and also "on the PDF, page N": the original page, drawn in your browser by [PDF.js](https://mozilla.github.io/pdf.js/), with the checked quote marked on it. A quote that runs onto the next page shows both pages. Answers, draft checks and the closest text to a quotation that was not found all carry the link.
@@ -244,7 +256,7 @@ uv run cited-answers ask "How long must passwords be?" --corpus ~/policies --jso
 uv run cited-answers mcp --corpus ~/policies    # the MCP server, as cited-answers-mcp
 ```
 
-**What the server may touch.** It reads only Markdown, text, HTML and PDF files, never hidden ones, and only inside its roots: the corpus folder, its working directory, `--root` folders (the plugin passes your project) and `CITED_ANSWERS_ROOTS`. A document that tells your agent to "add ~/.ssh" gets a refusal with the reason. It writes no file, keeps the index in memory, and makes no network call except `ask` to the provider you configured. Every result that carries document text says it is data, not instructions. It does not use MCP sampling (deprecated in the 2026-07-28 specification), so a model check never borrows your client's model: the support check runs on the judge you configure (`CITED_ANSWERS_JUDGE`), or the labelled heuristic.
+**What the server may touch.** It reads only Markdown, text, HTML, PDF, Word, Excel and CSV files, never hidden ones, and only inside its roots: the corpus folder, its working directory, `--root` folders (the plugin passes your project) and `CITED_ANSWERS_ROOTS`. A document that tells your agent to "add ~/.ssh" gets a refusal with the reason. It writes no file, keeps the index in memory, and makes no network call except `ask` to the provider you configured. Every result that carries document text says it is data, not instructions. It does not use MCP sampling (deprecated in the 2026-07-28 specification), so a model check never borrows your client's model: the support check runs on the judge you configure (`CITED_ANSWERS_JUDGE`), or the labelled heuristic.
 
 | MCP setting | Variable | Default |
 |---|---|---|
@@ -267,7 +279,7 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 | Search | `--mode` / `CITED_ANSWERS_MODE` | `hybrid` | `meaning`, `words` |
 | Passages | `--size`, `--send` | 350 tokens, top 6 | |
 | Store | `--store`, `--dsn` / `CITED_ANSWERS_STORE`, `CITED_ANSWERS_DSN` | `memory` | `postgres` (the `postgres` extra) |
-| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the ten in `corpus/` | any folder of `.md`, `.txt` and `.pdf` files |
+| Documents | `--corpus` / `CITED_ANSWERS_CORPUS` | the ten in `corpus/` | any folder of `.md`, `.txt`, `.html`, `.pdf`, `.docx`, `.xlsx` and `.csv` files |
 | Uploads | `--uploads` / `CITED_ANSWERS_UPLOADS=1` | off with uv, asked for in compose | they also need a token or a sign-in group; with neither they stay off and the page says how to switch them on |
 | Upload token | `CITED_ANSWERS_UPLOAD_TOKEN` (environment only, so it is not in the process list) | none | at least 16 characters; entered in the form, or sent as `Authorization: Bearer ...` |
 | Upload groups | `CITED_ANSWERS_UPLOAD_GROUPS` | none | with a groups header, the sign-in groups that may add documents without a token (comma-separated) |
@@ -375,7 +387,7 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 
 | Limit | Value |
 |---|---|
-| Documents per session | 5 files, 10 MB in all, 250,000 characters of text (about 80 pages); PDFs up to 300 pages |
+| Documents per session | 5 files (PDF, Word, Excel, CSV, Markdown, text, HTML), 10 MB in all, 250,000 characters of text (about 80 pages); PDFs up to 300 pages |
 | Questions and uploads | 10 an hour from one address; 2 at a time on the server ("Busy: try again in a minute") |
 | A question | 500 characters; its model calls stop after 90 seconds; the visitor's cap, $0.01 to $5.00 |
 | A draft to check | 100,000 characters (about 30 pages), or a file up to 2 MB; one run of the hourly ten |
@@ -406,7 +418,9 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | 2026-12-01, the same as the kernel counts it (`memory.peak`) | 492 MB |
 | 2026-12-01, the same session plus a 25-question questionnaire answered by the stand-in, on a fresh container: idle, peak (`docker stats`), `memory.peak` | 261 MiB, 413 MiB, 463 MB |
 
-Two runs of the same session peaked 55 MiB apart (`docker stats` samples about twice a second, and the uploads' parsing and embedding dominate), so read the higher, 468 MiB, as the peak: under the 600 MB target with about 130 MB to spare.
+| 2026-12-01, with Word and Excel files in place of Markdown and text (two PDFs, a `.docx` with prose and a 120-row table, HTML and a two-sheet `.xlsx`; 7.2 MB), a question, a draft check and the 25-question questionnaire (`--office`), two fresh containers: idle, peak (`docker stats`), `memory.peak` | 261 MiB, 416 and 425 MiB, 516 and 482 MB |
+
+Before embedding was batched by characters, the same Office session peaked at 538 MiB (566 MB as the kernel counts it): a table kept whole makes a passage up to three times as long. Two runs of the same session peaked 55 MiB apart (`docker stats` samples about twice a second, and the uploads' parsing and embedding dominate), so read the highest, 468 MiB (memory.peak at most 516 MB), as the peak: under the 600 MB target.
 | Cold start, `docker start` to `/healthz` 200, with no network (three starts) | 4.8 to 7.7 s |
 | Image | 810 MB on disk, 212 MB compressed |
 | On arm64: GitHub's `ubuntu-24.04-arm` runner, the CI job of 2026-11-30, `docker run` with no network to `/healthz` 200 | 3 s |
@@ -495,7 +509,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 205 tests, about twenty seconds
+uv run pytest     # 217 tests, about twenty-five seconds
 python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
@@ -504,7 +518,8 @@ python tests/browser_check.py      # the journeys a real browser must run (Playw
 ```
 corpus/               the ten documents
 src/cited_answers/
-  ingest.py           parse (Markdown, text, PDF), front matter, split, spans and hashes
+  ingest.py           parse (Markdown, text, HTML, PDF, Office), front matter, split (tables whole), spans and hashes
+  office.py           Word, Excel and CSV as text with headings and `| a | b |` table rows
   access.py           who may read what: groups from a trusted header   embed.py   embedders, with the model id
   store.py            in memory and PostgreSQL + pgvector  search.py   both searches, fusion, re-ranking, the trace
   answer.py           the answer contract, the checks      quotes.py   normalise-then-locate
@@ -520,7 +535,7 @@ src/cited_answers/
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
   replay.py           the recorded runs as a static site
   live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
-  pdfwork.py          an uploaded PDF read in a child process with its own limits
+  pdfwork.py          an uploaded PDF, Word, Excel or CSV file read in a child process with its own limits
   static/live.js      the live page's script
   static/pdfquote.js  a checked quote drawn on its PDF page (PDF.js, vendored in static/pdfjs)
 replay/data/          the recorded runs the replay renders; replay/live.json, the live app's address
@@ -560,3 +575,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 23. **The original PDF page, drawn in the browser.** The design linked a quote to its place in the extracted text. Users of other tools complain that citations open the whole document, or page 1, or the wrong page for tables that run across pages, so a quote from a PDF is also shown on its page of the original, drawn client-side by a vendored PDF.js, so the server keeps no PDF and loads nothing from another site.
 24. **A questionnaire mode.** The design answered one question at a time. Batch question sets (security questionnaires, RFPs, due diligence) are the clearest paid demand for document answering, served only by paid tools, so a spreadsheet of questions can be answered in one run, with the same checks per row, "not covered" rows, an estimate first and a cap. openpyxl (with defusedxml) reads and writes the spreadsheets; an uploaded workbook's unpacked size is checked first and its formulas are read as saved values, never run.
 25. **Receipts.** The design's answers lived on a page. People want an audit trail they can keep and show (law firms buy one), and the live app deletes a session after 30 minutes idle, so every answer and draft check can be downloaded as a receipt that records each quote's place and each document's SHA-256, and `cited-answers verify` re-checks it against anyone's copy of the documents. Documents now keep the SHA-256 of their whole file and the name of the extractor, which the receipt needs.
+26. **Word, Excel and CSV, with tables kept whole.** The design read text documents only, and PDFs were added later. Office files are what most teams hold, and users of other tools report that tables are where parsing fails, so `.docx`, `.xlsx` and `.csv` are read with their headings and tables, each table as rows that splitting keeps in one passage when it fits in three, cutting between rows (and naming the columns) when it does not. Word is parsed with the standard library and defusedxml rather than python-docx, to keep the image small and to control the limits on a hostile file.

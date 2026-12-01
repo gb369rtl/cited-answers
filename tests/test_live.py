@@ -401,8 +401,8 @@ def test_the_session_totals_count_files_bytes_and_text(fake, tmp_path):
     assert "characters of text" in done["error"]
     six = [(f"f{i}.md", DOC) for i in range(6)]
     assert upload(c, six).status_code == 400
-    r = upload(c, [("tool.exe", b"MZ"), ("notes.docx", b"PK\x03\x04")])
-    assert r.status_code == 400 and "only PDF, .txt, .md and .html" in r.json()["error"]
+    r = upload(c, [("tool.exe", b"MZ"), ("notes.pptx", b"PK\x03\x04")])
+    assert r.status_code == 400 and "only PDF, Word (.docx), Excel (.xlsx), CSV, .txt, .md and .html" in r.json()["error"]
 
 
 def test_uploads_stay_in_memory_not_in_temporary_files(fake, tmp_path, monkeypatch):

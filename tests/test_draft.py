@@ -204,7 +204,7 @@ def test_the_local_app_checks_a_pasted_draft_and_a_file():
     r = c.post("/check", data={"draft": ""}, files={"file": ("memo.md", MEMO.encode(), "text/markdown")})
     assert "Flagged (3)" in r.text
     r = c.post("/check", data={"draft": ""}, files={"file": ("memo.exe", b"MZ", "application/octet-stream")})
-    assert "a draft is read from a .txt, .md, .html or .pdf file" in r.text
+    assert "a draft is read from a .txt, .md, .html, .pdf or .docx file" in r.text
     assert c.post("/api/check", json={"draft": MEMO}).json()["summary"]["flagged"] == 3
 
 

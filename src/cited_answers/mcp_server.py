@@ -186,8 +186,9 @@ def build_server(corpus: Path | None = None, roots: list[Path] | None = None, se
     @server.tool(title="Add documents", annotations=ToolAnnotations(
         title="Add documents", readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))
     def add_documents(paths: Annotated[list[str], Field(
-            description="Files or folders to index (folders are read recursively). Only Markdown, text, HTML and PDF "
-                        "files inside this server's roots are read.", min_length=1, max_length=100)]) -> dict[str, Any]:
+            description="Files or folders to index (folders are read recursively). Only Markdown, text, HTML, PDF, Word "
+                        "(.docx), Excel (.xlsx) and CSV files inside this server's roots are read.", min_length=1,
+            max_length=100)]) -> dict[str, Any]:
         """Read and index more documents for this session (kept in memory; the files are not changed). A document whose
         content has not changed is skipped. Files outside this server's roots, hidden files and other file types are
         refused, with the reason."""
