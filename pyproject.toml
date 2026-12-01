@@ -11,6 +11,7 @@ dependencies = [
     "anthropic>=2.11.0",
     "fastapi>=0.165.0",
     "google-genai>=3.6.1",
+    "mcp>=2.3.0",
     "numpy>=2.5.5",
     "openai>=3.57.0",
     "pydantic>=2.14.4",
@@ -27,6 +28,7 @@ build-backend = "uv_build"
 
 [project.scripts]
 cited-answers = "cited_answers.cli:main"
+cited-answers-mcp = "cited_answers.mcp_server:main"
 
 [project.optional-dependencies]
 local = [
