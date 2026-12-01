@@ -78,6 +78,11 @@ class Limits:
     max_sessions_with_documents: int = 25
     max_draft_chars: int = 100_000  # a draft to check, about 30 pages
     max_draft_bytes: int = 2_000_000  # its file
+    max_questionnaire_rows: int = 25  # questions in one questionnaire
+    max_questionnaire_bytes: int = 1_000_000  # its file
+    questionnaire_seconds: int = 300  # a questionnaire's model calls stop being made after this
+    questionnaires_per_hour: int = 3  # per address; each also counts as one of the runs an hour
+    default_questionnaire_cap_usd: float = 1.00
 
 
 LIMITS = Limits()
@@ -294,6 +299,8 @@ class Meter:
     clock: Callable[[], float] = time.monotonic
     usage: Usage = field(default_factory=lambda: Usage(cost_usd=0.0, cost_source="price_table"))
     on_spend: Callable[[Usage], None] = lambda u: None
+    what: str = "question"  # what is being paid for, in the messages: "question" or "questionnaire"
+    seconds: int = LIMITS.run_seconds  # the time it may take, in the message when it is passed
 
 
 class Metered:
@@ -309,17 +316,17 @@ class Metered:
         spent = self.meter.usage.cost_usd or 0.0
         if spent + most > self.meter.cap:
             raise Refused(f"Stopped before the next call to {MODELS.get(self.model, self.model)}: it could cost up to "
-                          f"{money(most)}, which would take this question past your cap of {money(self.meter.cap)} "
+                          f"{money(most)}, which would take this {self.meter.what} past your cap of {money(self.meter.cap)} "
                           f"({money(spent)} spent so far). Raise the cap to let it finish.", 200, stopped=True,
                           spend=spend(self.meter.usage))
         if self.meter.clock() > self.meter.deadline:
-            raise Refused(f"Stopped: this question took longer than {LIMITS.run_seconds} seconds.", 200, stopped=True,
+            raise Refused(f"Stopped: this {self.meter.what} took longer than {self.meter.seconds} seconds.", 200, stopped=True,
                           spend=spend(self.meter.usage))
         r = self.llm.complete(**kw)
         self.meter.usage = self.meter.usage + r.usage
         self.meter.on_spend(self.meter.usage)
         if self.meter.usage.cost_usd is None or self.meter.usage.cost_usd > self.meter.cap:
-            raise Refused(f"Stopped: this question passed your cap of {money(self.meter.cap)}.", 200, stopped=True,
+            raise Refused(f"Stopped: this {self.meter.what} passed your cap of {money(self.meter.cap)}.", 200, stopped=True,
                           spend=spend(self.meter.usage))
         return r
 
@@ -634,6 +641,37 @@ def standin_label() -> str:
             'sentence that best covers the question, and a heuristic checks support. Add your key for Claude.</p>')
 
 
+def questionnaire_body(own: Own | None, lim: Limits, passage_chars: float) -> str:
+    """The questionnaire page: what it does, the file, the model and the cap, then (from live.js) the estimate, the
+    progress and the download."""
+    whose = (f"your {len(own.documents)} document{'s' if len(own.documents) != 1 else ''}" if own else
+             "the ten sample documents")
+    return (f'<article class="item intro" id="questionnaire"><h1>Questionnaire</h1><p class="dek">A spreadsheet of questions '
+            f'in, a spreadsheet of checked answers out: every answer quotes its passage, each quote is found in code, and a '
+            f'question the documents do not cover is a "not covered" row, never a guess.</p>'
+            f'<p>Answering from <b>{whose}</b>. <a href="/#docspanel">Change the documents</a></p>'
+            f'<form id="qform" class="upload qform" enctype="multipart/form-data" data-documents="{"own" if own else "samples"}">'
+            f'<label for="qfile">Questions: a .csv or .xlsx file</label>'
+            f'<input id="qfile" name="file" type="file" accept=".csv,.xlsx" required>'
+            f'<p class="hint">The questions are read from the column headed Question (or the first column of text); the '
+            f'other columns are kept. Up to {lim.max_questionnaire_rows} questions and {lim.max_questionnaire_bytes // 1_000_000} '
+            f'MB here.</p>'
+            f'<div class="pair"><label for="qmodel">Model</label><select id="qmodel">{model_options(passage_chars)}</select></div>'
+            f'<div class="pair"><label for="qcap">Stop before the run could pass (US$)</label>'
+            f'<input id="qcap" type="number" min="0.01" max="{lim.max_cap_usd:.2f}" step="0.01" '
+            f'value="{lim.default_questionnaire_cap_usd:.2f}" inputmode="decimal"></div>'
+            f'<p class="status" id="qestimate" role="status">Choose a file to see how many questions it holds and what they '
+            f'would cost on your key. Without a key, the no-model stand-in answers them, for nothing, labelled as such.</p>'
+            f'<button id="qrun" disabled>Answer the questions</button></form>'
+            f'<div id="qprogress" class="qprogress" aria-live="polite"></div>'
+            f'<noscript><p class="notice">The questionnaire needs JavaScript: your key travels in a request header.</p></noscript>'
+            f'<p class="hint">Out comes an .xlsx (the answers beside your columns, a sheet with every quote and its place, and '
+            f'one saying who answered and the documents\' SHA-256) and the same answers as .csv. They are made in this '
+            f'server\'s memory and handed to your browser; nothing is kept. {lim.questionnaires_per_hour} questionnaires an '
+            f'hour from one address, each also one of your {lim.runs_per_hour} runs; its model calls stop after '
+            f'{lim.questionnaire_seconds // 60} minutes.</p></article>')
+
+
 def check_intro(own: Own | None, lim: Limits, error: str = "") -> str:
     """The check page's head: what it does, which documents it checks against, and that no key is needed."""
     whose = (f"your {len(own.documents)} document{'s' if len(own.documents) != 1 else ''}" if own else
@@ -907,6 +945,156 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             slots.give()
         body = f'{check_intro(s.own, limits)}{draft_form(text)}{html_report}'
         return page("Check my draft (live)", body, request, s, new)
+
+    questionnaires = PerAddress(limits.questionnaires_per_hour, clock)
+
+    @api.get("/questionnaire", response_class=HTMLResponse)
+    def questionnaire_page(request: Request) -> HTMLResponse:
+        s, ended, new = session_of(request)
+        st, _, own = current(s)
+        chars = (sum(len(p.text) for p in st.passages.values()) / max(len(st.passages), 1)) if own else sample_chars
+        notice = f'<p class="notice" role="status">{e(ENDED.format(idle=limits.idle_minutes))}</p>' if ended else ""
+        return page("Questionnaire (live)", f'<div class="wrap">{notice}</div>{questionnaire_body(s.own, limits, chars)}',
+                    request, s, new)
+
+    async def questions_from(request: Request):
+        """The questions file from a form, read (a few hundred rows at most), or Refused with the reason."""
+        from fastapi.concurrency import run_in_threadpool
+
+        from .questionnaire import QuestionnaireError, read_questions
+
+        try:
+            form = await request.form(max_files=1, max_fields=6)
+        except TooLarge:
+            raise
+        except Exception:  # noqa: BLE001
+            raise Refused("Send one questions file at a time, from this page.", 400) from None
+        item = form.get("file")
+        fields = {k: str(v) for k, v in form.items() if not isinstance(v, UploadFile)}
+        if not isinstance(item, UploadFile) or not item.filename:
+            raise Refused("Choose a .csv or .xlsx file of questions first.", 400)
+        data = await item.read()
+        await form.close()
+        if len(data) > limits.max_questionnaire_bytes:
+            raise Refused(f"The questions file is larger than {limits.max_questionnaire_bytes // 1_000_000} MB.", 413)
+        try:
+            q = await run_in_threadpool(read_questions, item.filename, data, limits.max_questionnaire_rows)
+        except QuestionnaireError as exc:
+            raise Refused(f"{item.filename}: {exc}.", 400) from None
+        return q, item.filename, fields
+
+    @api.post("/api/questionnaire/preview")
+    async def questionnaire_preview(request: Request) -> JSONResponse:
+        """How many questions, from which column, and the estimate per model: before anything is asked."""
+        s, _, new = session_of(request)
+        try:
+            require_script(request)
+            if not checks.take(address(request)):
+                raise Refused(f"Too many checks from your address: up to {limits.key_checks_per_hour} an hour.", 429)
+            q, name, _ = await questions_from(request)
+        except Refused as exc:
+            return refused(exc, s, request, new)
+        st, _, own = current(s)
+        chars = (sum(len(p.text) for p in st.passages.values()) / max(len(st.passages), 1)) if own else sample_chars
+        per = {m: {"typical_usd": round(len(q.rows) * estimate(m, chars)[0], 4), "most_usd": round(len(q.rows) * estimate(m, chars)[1], 4)}
+               for m in MODELS}
+        r = JSONResponse({"file": name, "questions": len(q.rows), "column": q.columns[q.question_col],
+                          "skipped_blank": q.skipped_blank, "first": q.questions[:3], "estimate": per})
+        if new:
+            set_cookie(r, s, request)
+        return r
+
+    @api.post("/api/questionnaire")
+    async def questionnaire_run(request: Request) -> Response:
+        """Answer every question, streaming each row, under the visitor's cap; the spreadsheet comes back in the last event."""
+        import base64
+
+        from .questionnaire import StopRun, about_sheet, answer_all, summary, write_csv, write_xlsx
+
+        s, ended, new = session_of(request)
+        try:
+            require_script(request)
+            key = visitor_key(request)
+            q, name, fields = await questions_from(request)
+            model = fields.get("model") or DEFAULT_MODEL
+            if model not in MODELS:
+                raise Refused("Choose Claude Haiku 5.5, Sonnet 5.5 or Opus 5.5.", 400)
+            try:
+                cap = float(fields.get("cap") or limits.default_questionnaire_cap_usd)
+            except ValueError:
+                raise Refused("The cap must be a number of dollars.", 400) from None
+            if not 0.01 <= cap <= limits.max_cap_usd:
+                raise Refused(f"The cap must be between $0.01 and ${limits.max_cap_usd:.2f}.", 400)
+            if ended and fields.get("documents") == "own":
+                raise Refused(ENDED.format(idle=limits.idle_minutes), 410, ended=True)
+            if not questionnaires.take(address(request)):
+                raise Refused(f"You have run the {limits.questionnaires_per_hour} questionnaires an hour this server allows "
+                              f"one address. Try again later, or run it yourself (cited-answers questionnaire).", 429)
+            start_run(request)
+        except Refused as exc:
+            return refused(exc, s, request, new)
+        left = runs.left(address(request))
+
+        def job(emit: Callable[[dict], None]) -> dict:
+            with s.lock:
+                st, docs, _ = current(s)
+                client = None
+                if key is None:
+                    emit({"stage": f"No key: the no-model stand-in answers the {len(q.rows)} questions, for nothing."})
+                    llm, judge, meter = extractive_llm(), None, None
+                    answered_by = "the no-model stand-in (it copies the passage sentence that best covers the question)"
+                    judged_by = "the heuristic stand-in (numbers must match and most words overlap); it flags, never removes"
+                else:
+                    emit({"stage": "Checking your key with Anthropic (this costs nothing)…"})
+                    client = anthropic_client(key, url)
+                    try:
+                        client.models.list(limit=1)
+                    except Exception as exc:  # noqa: BLE001
+                        client.close()
+                        raise Refused(plain_error(exc), 200) from None
+                    meter = Meter(cap, clock() + limits.questionnaire_seconds, clock, on_spend=lambda u: emit({"spend": spend(u)}),
+                                  what="questionnaire", seconds=limits.questionnaire_seconds)
+                    llm = Metered(AnthropicLLM(model, client=client), meter)
+                    judge = Metered(AnthropicLLM(JUDGE_MODEL, client=client), meter)
+                    answered_by, judged_by = f"{MODELS[model]} ({model}), on the visitor's key", f"{MODELS[JUDGE_MODEL]} ({JUDGE_MODEL})"
+
+                def answer_one(question: str):
+                    before = meter.usage.cost_usd if meter else 0.0
+                    try:
+                        reply = ask(question, st, embedder, reranker, llm, search_settings, judge=judge,
+                                    on_unsupported="drop" if judge else "flag")
+                    except Refused as exc:
+                        raise StopRun(exc.message) from None
+                    except Exception as exc:  # noqa: BLE001 - Anthropic's refusal stops the run, plainly; the rest say so
+                        import anthropic
+
+                        if isinstance(exc, anthropic.AnthropicError):
+                            raise StopRun(plain_error(exc)) from None
+                        raise
+                    return reply, ((meter.usage.cost_usd or 0.0) - (before or 0.0)) if meter else 0.0
+
+                def progress(i: int, of: int, row) -> None:
+                    emit({"stage": f"{i} of {of}: " + ("answered" if row.outcome == "answered" else
+                                                       f"not answered ({row.error})" if row.error else "not covered")
+                          + f" \u2014 {row.question[:90]}", "progress": [i, of]})
+
+                try:
+                    rows = answer_all(q.questions, answer_one, st, docs, progress, heuristic=judge is None)
+                finally:
+                    if meter is not None:
+                        s.spent = s.spent + meter.usage
+                    if client is not None:
+                        client.close()
+                stem = Path(name).stem[:60] or "questions"
+                xlsx = write_xlsx(q, rows, about_sheet(answered_by, judged_by, docs, rows, name))
+                return {"summary": summary(rows), "standin": key is None, "left": left,
+                        "spend": spend(meter.usage) if meter else None,
+                        "files": [{"name": f"{stem} - answers.xlsx", "data": base64.b64encode(xlsx).decode(),
+                                   "type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+                                  {"name": f"{stem} - answers.csv", "data": base64.b64encode(write_csv(q, rows)).decode(),
+                                   "type": "text/csv"}]}
+
+        return stream(job, s, request, new)
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores(request: Request) -> HTMLResponse:
@@ -1189,7 +1377,8 @@ class Guard:
         t0 = time.perf_counter()
         path = scope.get("path", "")
         limit = (self.limits.max_total_bytes + 512_000 if path == "/api/documents" else
-                 self.limits.max_draft_bytes + max(self.limits.max_draft_chars * 4, 64_000) if path == "/check" else 64_000)
+                 self.limits.max_draft_bytes + max(self.limits.max_draft_chars * 4, 64_000) if path == "/check" else
+                 self.limits.max_questionnaire_bytes + 64_000 if path.startswith("/api/questionnaire") else 64_000)
         headers = dict(scope.get("headers") or [])
         status = {"code": 500}
         try:

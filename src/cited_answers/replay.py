@@ -95,6 +95,9 @@ class SiteLinks(Links):
     def check(self) -> str:
         return f"{self.root}check.html"
 
+    def questionnaire(self) -> str:
+        return f"{self.root}questionnaire.html"
+
 
 @dataclass
 class Site:
@@ -235,6 +238,44 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
         _write(out / "check.html", page("Check a draft", body, top, f"A check of the sample draft against the sample "
                                                                     f"documents, computed in code when this site was built "
                                                                     f"(no model), {BAND}."), pages)
+
+    if manifest.get("questionnaire"):  # the sample questions, answered now by the no-model stand-in: no model is called
+        from .extractive import extractive_llm
+        from .pipeline import ask as answer_question
+        from .questionnaire import about_sheet, answer_all, read_questions, summary, write_xlsx
+
+        source = data / manifest["questionnaire"]
+        qs = read_questions(source.name, source.read_bytes())
+
+        def answer_one(question: str):
+            return answer_question(question, store, embedder, reranker, extractive_llm(),
+                                   SearchSettings(mode=settings.mode, send=settings.send), on_unsupported="flag"), 0.0
+
+        rows = answer_all(qs.questions, answer_one, store, documents, heuristic=True)
+        (out / "questionnaire").mkdir(parents=True, exist_ok=True)
+        shutil.copy(source, out / "questionnaire" / source.name)
+        answers = f"{source.stem} - answers.xlsx"
+        (out / "questionnaire" / answers).write_bytes(write_xlsx(qs, rows, about_sheet(
+            "the no-model stand-in", "the heuristic stand-in", documents, rows, source.name)))
+        sm = summary(rows)
+        top = site.links(0)
+        trs = "".join(f'<tr><td>{e(r.question)}</td><td>{"yes" if r.outcome == "answered" else "no"}</td>'
+                      f'<td>{e(r.answer) if r.outcome == "answered" else "Not covered by the documents."}</td></tr>' for r in rows)
+        body = (f'<article class="wide"><h1>Questionnaire</h1><p class="dek">A spreadsheet of questions in, a spreadsheet of '
+                f'checked answers out. Below, {sm["questions"]} sample questions answered from the sample documents by the '
+                f'no-model stand-in when this site was built: {sm["answered"]} answered, {sm["not_covered"]} not covered. '
+                f'With a model, the live app and the command line answer the same way, every quote checked.</p>'
+                f'<p><a class="door" href="questionnaire/{e(source.name)}">The questions (.csv)</a> '
+                f'<a class="door" href="questionnaire/{e(answers)}">The answers (.xlsx)</a></p>'
+                f'<table class="agate"><thead><tr><th>Question</th><th>Covered</th><th>Answer</th></tr></thead>'
+                f'<tbody>{trs}</tbody></table><p class="hint">The .xlsx keeps the questions\' columns, adds the answer, '
+                f'each quote with its document, section and page, how it matched and the support check, and has a sheet '
+                f'of every quote with its offsets and one with the documents\' SHA-256. '
+                + (f'<a href="{e(live.rstrip("/"))}/questionnaire">Answer your own live</a>, or ' if live else "")
+                + f'<a href="{e(quick)}">run it yourself</a>: <code>cited-answers questionnaire FILE</code>.</p></article>')
+        _write(out / "questionnaire.html", page("Questionnaire", body, top, f"Sample questions answered by the no-model "
+                                                                          f"stand-in when this site was built (no model), "
+                                                                          f"{BAND}."), pages)
 
     _write(out / "index.html", page("Cited Answers: recorded runs, replayed", landing(site, items, questions, rows, off, live),
                                     site.links(0), band_site), pages)

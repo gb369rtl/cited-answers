@@ -68,6 +68,8 @@ def test_every_page_says_it_is_a_recorded_run_replayed_not_live(site):
         band = text.split('<p class="replay">', 1)[1].split("</p>", 1)[0]
         if p.name == "check.html":  # not a model's run: a check computed in code when the site was built, and it says so
             assert band.startswith("A check of the sample draft") and "(no model)" in band and BAND in band, p
+        elif p.name == "questionnaire.html":  # the stand-in's answers, made when the site was built, labelled so
+            assert band.startswith("Sample questions answered by the no-model stand-in") and "(no model)" in band, p
         else:
             assert band.startswith("Recorded run") and BAND in band and "Claude Opus 5.5" in band, p
         assert text.index('<p class="replay">') < text.index('<header class="mast">'), p
@@ -240,3 +242,16 @@ def test_the_check_page_shows_the_sample_draft_checked_in_code(site):
     assert "Flagged (" in page and '<del title="in the draft">ten</del>' in page and '<ins title="in the document">five</ins>' in page
     assert "found in IT security standard, not in Leave policy" in page
     assert 'href="check.html">Check a draft</a>' in page  # the masthead
+
+
+def test_the_questionnaire_page_offers_the_sample_questions_and_the_answers_spreadsheet(site):
+    from openpyxl import load_workbook
+
+    page = (site / "questionnaire.html").read_text(encoding="utf-8")
+    assert 'href="questionnaire/sample-questionnaire.csv"' in page and "sample-questionnaire - answers.xlsx" in page
+    wb = load_workbook(site / "questionnaire" / "sample-questionnaire - answers.xlsx")
+    assert wb.sheetnames == ["Answers", "Quotes", "About"]
+    head = [c.value for c in wb["Answers"][1]]
+    assert head[:3] == ["ID", "Section", "Question"] and "Answer" in head and "Covered" in head
+    covered = {r[0]: r[head.index("Covered")] for r in wb["Answers"].iter_rows(min_row=2, values_only=True)}
+    assert covered["SEC-1"] == "yes" and covered["OPS-3"] == "no"

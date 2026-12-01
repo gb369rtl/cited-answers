@@ -4,6 +4,69 @@
 // The visitor's own PDFs, by the name the server gives them, in this tab's memory only (never in storage).
 const livePdfs = new Map();
 
+// Shared by every live page: the key from this tab, the page's request headers, and reading a streamed answer.
+const caKey = () => window.sessionStorage.getItem("cited-answers:key") || "";
+
+function caEl(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function caHeaders(extra) {
+  const h = Object.assign({"X-Requested-With": "cited-answers"}, extra || {});
+  if (!("X-Anthropic-Key" in h) && caKey()) h["X-Anthropic-Key"] = caKey();
+  return h;
+}
+
+async function caPostJSON(url, body, extra) {
+  try {
+    const r = await fetch(url, {method: "POST", headers: caHeaders(extra), body, credentials: "same-origin"});
+    let data = {};
+    try { data = await r.json(); } catch (_) { /* not JSON */ }
+    return r.ok ? Object.assign({ok: true}, data) : {ok: false, error: data.error || `The server answered ${r.status}. Try again in a minute.`};
+  } catch (_) {
+    return {ok: false, error: "Could not reach this server. Check your connection and try again."};
+  }
+}
+
+// POST, then read the server-sent events the server streams back: {stage}, {spend}, then {done} or {error}.
+async function caStream(url, body, extra, on) {
+  let r;
+  try {
+    r = await fetch(url, {method: "POST", headers: caHeaders(extra), body, credentials: "same-origin"});
+  } catch (_) {
+    on.error({error: "Could not reach this server. Check your connection and try again."});
+    return;
+  }
+  if (!r.ok || !(r.headers.get("content-type") || "").startsWith("text/event-stream")) {
+    let data = {};
+    try { data = await r.json(); } catch (_) { /* not JSON */ }
+    on.error(Object.assign({}, data, {error: data.error || `The server answered ${r.status}. Try again in a minute.`}));
+    return;
+  }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "", finished = false;
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream: true});
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, i).split("\n").find((l) => l.startsWith("data: "));
+      buf = buf.slice(i + 2);
+      if (!line) continue;
+      const ev = JSON.parse(line.slice(6));
+      if (ev.error) { finished = true; on.error(ev); }
+      else if (ev.done) { finished = true; on.done(ev); }
+      else if (ev.spend) { if (on.spend) on.spend(ev.spend); }
+      else if (ev.stage) on.stage(ev.stage, ev);
+    }
+  }
+  if (!finished) on.error({error: "The connection closed before the work was done. Try again."});
+}
+
 (() => {
   "use strict";
   const KEY = "cited-answers:key", MODEL = "cited-answers:model", CAP = "cited-answers:cap";
@@ -18,22 +81,9 @@ const livePdfs = new Map();
   const pdfs = livePdfs;
   const safeName = (n) => n.split(/[\\/]/).pop().replace(/ /g, "-");
 
-  const key = () => tab.getItem(KEY) || "";
+  const key = caKey, el = caEl, headers = caHeaders, postJSON = caPostJSON, stream = caStream;
   const mode = () => ($("#docspanel") || {dataset: {mode: "samples"}}).dataset.mode;
   const modelName = () => model.options[model.selectedIndex].text.replace(" (default)", "");
-
-  function el(tag, cls, text) {
-    const n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
-    return n;
-  }
-
-  function headers(extra) {
-    const h = Object.assign({"X-Requested-With": "cited-answers"}, extra || {});
-    if (!("X-Anthropic-Key" in h) && key()) h["X-Anthropic-Key"] = key();
-    return h;
-  }
 
   function showEstimate() {
     const o = model.options[model.selectedIndex];
@@ -55,53 +105,6 @@ const livePdfs = new Map();
   function showLeft(left) {
     const span = $("#left");
     if (span && typeof left === "number") span.textContent = `${left} of ${span.dataset.max} left this hour from your address.`;
-  }
-
-  async function postJSON(url, body, extra) {
-    try {
-      const r = await fetch(url, {method: "POST", headers: headers(extra), body, credentials: "same-origin"});
-      let data = {};
-      try { data = await r.json(); } catch (_) { /* not JSON */ }
-      return r.ok ? Object.assign({ok: true}, data) : {ok: false, error: data.error || `The server answered ${r.status}. Try again in a minute.`};
-    } catch (_) {
-      return {ok: false, error: "Could not reach this server. Check your connection and try again."};
-    }
-  }
-
-  // POST, then read the server-sent events the server streams back: {stage}, {spend}, then {done} or {error}.
-  async function stream(url, body, extra, on) {
-    let r;
-    try {
-      r = await fetch(url, {method: "POST", headers: headers(extra), body, credentials: "same-origin"});
-    } catch (_) {
-      on.error({error: "Could not reach this server. Check your connection and try again."});
-      return;
-    }
-    if (!r.ok || !(r.headers.get("content-type") || "").startsWith("text/event-stream")) {
-      let data = {};
-      try { data = await r.json(); } catch (_) { /* not JSON */ }
-      on.error(Object.assign({}, data, {error: data.error || `The server answered ${r.status}. Try again in a minute.`}));
-      return;
-    }
-    const reader = r.body.getReader(), dec = new TextDecoder();
-    let buf = "", finished = false;
-    for (;;) {
-      const {value, done} = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, {stream: true});
-      let i;
-      while ((i = buf.indexOf("\n\n")) >= 0) {
-        const line = buf.slice(0, i).split("\n").find((l) => l.startsWith("data: "));
-        buf = buf.slice(i + 2);
-        if (!line) continue;
-        const ev = JSON.parse(line.slice(6));
-        if (ev.error) { finished = true; on.error(ev); }
-        else if (ev.done) { finished = true; on.done(ev); }
-        else if (ev.spend) { if (on.spend) on.spend(ev.spend); }
-        else if (ev.stage) on.stage(ev.stage, ev);
-      }
-    }
-    if (!finished) on.error({error: "The connection closed before the work was done. Try again."});
   }
 
   // ---- asking ----
@@ -359,4 +362,96 @@ const livePdfs = new Map();
     openPdf(a.dataset);
   });
 
+})();
+
+// The questionnaire page: the file's questions and the estimate first, then each row as it is answered, then the
+// spreadsheet, made into a download here from what the server sent (the server keeps nothing).
+(() => {
+  "use strict";
+  const form = document.querySelector("#qform");
+  if (!form) return;
+  const file = form.querySelector("#qfile"), model = form.querySelector("#qmodel"), cap = form.querySelector("#qcap");
+  const status = form.querySelector("#qestimate"), button = form.querySelector("#qrun");
+  const out = document.querySelector("#qprogress");
+  const tab = window.sessionStorage;
+  const saved = tab.getItem("cited-answers:model");
+  let preview = null, busy = false;
+  if (saved && model.querySelector(`option[value="${CSS.escape(saved)}"]`)) model.value = saved;
+
+  const money = (x) => (x < 0.01 ? `$${x.toFixed(4)}` : `$${x.toFixed(2)}`);
+  function showPreview() {
+    if (!preview) return;
+    const est = preview.estimate[model.value];
+    const name = model.options[model.selectedIndex].text.replace(" (default)", "");
+    const blank = preview.skipped_blank ? ` (${preview.skipped_blank} blank rows skipped)` : "";
+    const head = `${preview.questions} question${preview.questions === 1 ? "" : "s"} from the column ` +
+      `“${preview.column}”${blank}. `;
+    status.textContent = head + (caKey()
+      ? `With your key and ${name}: about ${money(est.typical_usd)}, at most ${money(est.most_usd)}, ` +
+        "including Claude Haiku 5.5 checking each sentence. The run stops before it could pass your cap."
+      : "No key is set in this tab: the no-model stand-in will answer them, for nothing, labelled as such. " +
+        "Add your key on the home page for Claude.");
+  }
+
+  file.addEventListener("change", async () => {
+    preview = null;
+    button.disabled = true;
+    if (!file.files.length) return;
+    status.textContent = "Reading the questions…";
+    const fd = new FormData();
+    fd.append("file", file.files[0], file.files[0].name);
+    const r = await caPostJSON("/api/questionnaire/preview", fd);
+    if (!r.ok) { status.textContent = r.error; return; }
+    preview = r;
+    showPreview();
+    button.disabled = false;
+  });
+  model.addEventListener("change", showPreview);
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (busy || !preview || !file.files.length) return;
+    busy = true;
+    button.disabled = true;
+    out.replaceChildren();
+    const steps = caEl("ol", "steps"), spent = caEl("p", "hint spent"), bar = caEl("progress", "embed");
+    bar.max = preview.questions;
+    bar.value = 0;
+    out.append(caEl("h2", "near", "Answering"), bar, spent, steps);
+    const fd = new FormData();
+    fd.append("file", file.files[0], file.files[0].name);
+    fd.append("model", model.value);
+    fd.append("cap", cap.value);
+    fd.append("documents", form.dataset.documents || "samples");
+    await caStream("/api/questionnaire", fd, {}, {
+      stage: (text, e) => {
+        steps.append(caEl("li", "", text));
+        if (e.progress) bar.value = e.progress[0];
+      },
+      spend: (s) => { spent.textContent = `Spent so far on your key: ${s.text}.`; },
+      done: (e) => {
+        const sm = e.summary;
+        out.querySelector("h2").textContent = "Done";
+        const stopped = sm.not_answered ? `, ${sm.not_answered} not answered (stopped)` : "";
+        out.append(caEl("p", "notice", `${sm.answered} answered, ${sm.not_covered} not covered by the documents${stopped}; ` +
+          `${sm.quotes} quotes, each found in its passage` + (e.standin ? ". Answered by the no-model stand-in." : ".")));
+        const links = caEl("p", "downloads");
+        for (const f of e.files) {
+          const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+          const a = caEl("a", "door", `Download ${f.name}`);
+          a.href = URL.createObjectURL(new Blob([bytes], {type: f.type}));
+          a.download = f.name;
+          links.append(a, " ");
+        }
+        out.append(links);
+        if (e.spend) spent.textContent = `Spent on your key: ${e.spend.text}.`;
+      },
+      error: (e) => {
+        out.querySelector("h2").textContent = e.stopped ? "Stopped" : "Not answered";
+        out.append(caEl("p", "notice refused", e.error));
+      },
+    });
+    busy = false;
+    button.disabled = false;
+  });
 })();

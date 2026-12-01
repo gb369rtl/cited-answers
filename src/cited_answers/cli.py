@@ -4,6 +4,7 @@
     cited-answers search "passwords" [--corpus FOLDER] [--limit 6] [--json]     passages, no model
     cited-answers check --quote "..." [--quote "..."] [--corpus FOLDER] [--json]  quotes found in the documents, no model
     cited-answers check DRAFT.md [--corpus FOLDER] [--json]   every quotation in a draft found or flagged, no model
+    cited-answers questionnaire QUESTIONS.xlsx [--corpus FOLDER] [--out ANSWERS.xlsx] [--cap 1.00]
     cited-answers mcp [--corpus FOLDER]     the MCP server over stdio (also the cited-answers-mcp command)
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
@@ -215,6 +216,73 @@ def library_command(args, s: Settings) -> int:
     return 0
 
 
+def questionnaire_command(args, s: Settings) -> int:
+    """cited-answers questionnaire QUESTIONS: estimate, then answer every row, then write the spreadsheet."""
+    from .library import open_library
+    from .mcp_server import answer_models
+    from .questionnaire import (Counted, QuestionnaireError, about_sheet, answer_all, question_bound, read_questions,
+                                summary, write_csv, write_xlsx)
+
+    try:
+        q = read_questions(args.questions.name, args.questions.read_bytes())
+    except (OSError, QuestionnaireError) as exc:
+        print(f"Could not read the questions: {exc}", file=sys.stderr)
+        return 2
+    try:
+        llm, judge, answered_by, judged_by = answer_models(s)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    lib = open_library(s, args.corpus)
+    if not lib.documents:
+        print(f"No documents could be read in {args.corpus}.", file=sys.stderr)
+        return 2
+    llm, judge = Counted(llm), (Counted(judge) if judge else None)
+    chars = sum(len(p.text) for p in lib.store.passages.values()) / max(len(lib.store.passages), 1)
+    bound = question_bound(llm, judge, chars)
+    n = len(q.rows)
+    print(f"{n} questions from the column \u201c{q.columns[q.question_col]}\u201d of {args.questions.name}"
+          f"{f' ({q.skipped_blank} blank rows skipped)' if q.skipped_blank else ''}, answered by {answered_by}.", flush=True)
+    if bound is None:
+        print("Cost: unknown (a model without a price, such as a local one); the dollar cap cannot apply.")
+    else:
+        print(f"Estimated cost: about ${n * bound[0]:.4f}, at most ${n * bound[1]:.4f}. Cap: ${args.cap:.2f}.", flush=True)
+    if not args.yes and sys.stdin.isatty() and input("Answer them? [y/N] ").strip().lower() not in ("y", "yes"):
+        return 1
+
+    def spent() -> float | None:
+        costs = [m.cost for m in (llm, judge) if m is not None]
+        return None if any(c is None for c in costs) else sum(costs)
+
+    def stop() -> str | None:
+        so_far = spent()
+        if bound is not None and so_far is not None and so_far + bound[1] > args.cap:
+            return f"stopped: the next question could take the run past the cap of ${args.cap:.2f} (${so_far:.4f} spent)"
+        return None
+
+    def answer_one(question: str):
+        before = spent()
+        reply = lib.answer(question, llm, judge, s.support_mode)
+        after = spent()
+        return reply, (after - before) if before is not None and after is not None else None
+
+    def progress(i: int, total: int, row) -> None:
+        print(f"  {i}/{total} {'answered' if row.outcome == 'answered' else row.error or 'not covered'}: {row.question[:70]}",
+              file=sys.stderr)
+
+    rows = answer_all(q.questions, answer_one, lib.store, lib.documents, progress, stop, heuristic=judge is None)
+    out = args.out or args.questions.with_name(f"{args.questions.stem} - answers.xlsx")
+    if out.suffix.lower() == ".csv":
+        out.write_bytes(write_csv(q, rows))
+    else:
+        out.write_bytes(write_xlsx(q, rows, about_sheet(answered_by, judged_by, lib.documents, rows, args.questions.name)))
+    sm = summary(rows)
+    cost = f"${sm['cost_usd']:.4f}" if sm["cost_usd"] is not None else "unknown"
+    print(f"{sm['answered']} answered, {sm['not_covered']} not covered, {sm['not_answered']} not answered; "
+          f"{sm['quotes']} quotes, every one found in its passage; cost {cost}. Written to {out}")
+    return 0
+
+
 def check_draft_command(args, lib, emit) -> int:
     """cited-answers check DRAFT: every quotation found or flagged. Exit 1 if anything is flagged, 2 if it cannot be read."""
     from .draft import check_draft, draft_text, word_diff
@@ -328,6 +396,16 @@ def main(argv: list[str] | None = None) -> int:
     ck.add_argument("--quote", action="append", default=[], help="a quote to look for (repeatable)")
     corpus_arg(ck)
     settings_args(ck)
+    qn = sub.add_parser("questionnaire", help="a CSV or XLSX of questions in, a spreadsheet of checked answers out")
+    qn.add_argument("questions", type=Path, help="the questions: .csv or .xlsx (the column headed Question, or the first "
+                                                 "column of text)")
+    qn.add_argument("--out", type=Path, help="where to write the answers (.xlsx or .csv; default: beside the questions, "
+                                             "named '<name> - answers.xlsx')")
+    qn.add_argument("--cap", type=float, default=1.00, help="stop before a question that could take the run past this "
+                                                            "many US dollars (default 1.00; priced models only)")
+    qn.add_argument("--yes", action="store_true", help="answer without asking after showing the estimate")
+    corpus_arg(qn)
+    settings_args(qn)
     mc = sub.add_parser("mcp", help="the MCP server over stdio, for Claude Code, Codex, Cursor and other MCP clients")
     mc.add_argument("--corpus", type=Path, default=None, help="the folder to index at start (or CITED_ANSWERS_CORPUS)")
     mc.add_argument("--root", type=Path, action="append", default=[], help="another folder add_documents may read")
@@ -384,6 +462,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command in ("ask", "search", "check"):
         return library_command(args, s)
+    if args.command == "questionnaire":
+        return questionnaire_command(args, s)
     elif args.command == "score":
         result = run_set(s, use_cache=not args.no_cache)
         args.out.parent.mkdir(parents=True, exist_ok=True)

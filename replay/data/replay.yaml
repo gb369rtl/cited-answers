@@ -17,6 +17,9 @@ repository: https://github.com/gb369rtl/cited-answers
 # A sample draft (invented, like the documents) that the "Check a draft" page checks when the site is built: in code,
 # against the sample documents, with no model, so the page shows exactly what the product does with it.
 draft: draft.md
+# Sample questions (a security and HR questionnaire, invented) that the "Questionnaire" page answers when the site is
+# built, with the no-model stand-in, so it shows the spreadsheet the product writes.
+questionnaire: sample-questionnaire.csv
 
 # Every answer page renders a stored row of this run with the project's own page code.
 answers_run: model-84q-drop-v2.json
