@@ -140,7 +140,9 @@ def build_server(corpus: Path | None = None, roots: list[Path] | None = None, se
     @server.tool(title="Check a draft's quotations", annotations=ToolAnnotations(
         title="Check a draft's quotations", readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
     def check_draft(text: Annotated[str, Field(description="The draft: Markdown or plain text, up to 200,000 characters.",
-                                               min_length=1, max_length=200_000)]) -> dict[str, Any]:
+                                               min_length=1, max_length=200_000)],
+                    receipt: Annotated[bool, Field(description="Also return a receipt (JSON) that anyone with the documents can "
+                                                               "re-check with `cited-answers verify`.")] = False) -> dict[str, Any]:
         """Check every quotation in a draft (a brief, a report, your own answer) against the user's documents, in code
         with no model: text in double or single quotation marks, guillemets or a > block quote, with elisions (...) and
         bracketed changes allowed. Each is found word for word (with its document, section, page and offsets), or
@@ -150,12 +152,19 @@ def build_server(corpus: Path | None = None, roots: list[Path] | None = None, se
 
         lib = library()
         need_documents(lib)
-        return {**run(text, lib).as_dict(), "note": UNTRUSTED}
+        out = {**run(text, lib).as_dict(), "note": UNTRUSTED}
+        if receipt:
+            from .receipt import draft_receipt
+
+            out["receipt"] = draft_receipt(text, out, lib.documents)
+        return out
 
     @server.tool(title="Ask the documents", annotations=ToolAnnotations(
         title="Ask the documents", readOnlyHint=True, destructiveHint=False, idempotentHint=False, openWorldHint=True))
-    def ask(question: Annotated[str, Field(description="The question to answer from the documents.", max_length=2000)]
-            ) -> dict[str, Any]:
+    def ask(question: Annotated[str, Field(description="The question to answer from the documents.", max_length=2000)],
+            receipt: Annotated[bool, Field(description="Also return a receipt (JSON) of the answer: each quote's place and "
+                                                       "each document's SHA-256, re-checkable with `cited-answers verify`."
+                                           )] = False) -> dict[str, Any]:
         """A checked answer from the user's documents: every sentence quotes its passage, each quote is found in code,
         each sentence's support is checked, and a question the documents do not cover is answered "not covered". This
         tool calls the model configured for this server (CITED_ANSWERS_ANSWERER with that provider's key, billed to the
@@ -167,7 +176,12 @@ def build_server(corpus: Path | None = None, roots: list[Path] | None = None, se
             reply = lib.answer(question, llm, judge, settings.support_mode)
         except Exception as exc:  # noqa: BLE001 - a provider's error, as a sentence; never the key
             raise ToolError(provider_error(exc)) from None
-        return lib.reply_json(reply, answered_by, judged_by)
+        out = lib.reply_json(reply, answered_by, judged_by)
+        if receipt:
+            from .receipt import answer_receipt
+
+            out["receipt"] = answer_receipt(reply, lib.store, lib.documents, answered_by, judged_by)
+        return out
 
     @server.tool(title="Add documents", annotations=ToolAnnotations(
         title="Add documents", readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False))

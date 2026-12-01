@@ -147,8 +147,25 @@ def clipping(s, store, documents: dict, links: Links, removed: bool = False) -> 
             f'<a href="{e(href)}">in the document</a>{on_page}</footer></blockquote>')
 
 
+def receipt_links(r: dict | None, stem: str) -> str:
+    """Download links for a receipt, as JSON and as a page holding the same JSON. Data URLs, so they work without a
+    script and the server keeps nothing."""
+    if not r:
+        return ""
+    import base64
+
+    from .receipt import receipt_html
+
+    as_json = base64.b64encode(json.dumps(r, ensure_ascii=False, indent=1).encode("utf-8")).decode()
+    as_page = base64.b64encode(receipt_html(r).encode("utf-8")).decode()
+    return (f'<p class="receipt"><b>Receipt:</b> <a download="{e(stem)}.json" href="data:application/json;base64,{as_json}">'
+            f'JSON</a> · <a download="{e(stem)}.html" href="data:text/html;base64,{as_page}">a page</a>. It records each '
+            f'quote\'s place and each document\'s SHA-256, so anyone with the documents can re-check it: '
+            f'<code>cited-answers verify {e(stem)}.json --docs FOLDER</code></p>')
+
+
 def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS, show_removed: bool = False,
-                show_trace: bool = False) -> str:
+                show_trace: bool = False, receipt: dict | None = None) -> str:
     """The answer: each sentence with its clipping, or a plain "not covered"; the sentences the checks removed, under a
     note that says why (open with `show_removed`); and how the passages were found (open with `show_trace`)."""
     documents = documents or {}
@@ -179,6 +196,7 @@ def answer_page(question: str, reply, store, documents: dict | None = None, link
                   f'{why[0] if n == 1 else why[1]} not say what {"it claims" if n == 1 else "they claim"}')
         parts.append(f'<details class="removed"{" open" if show_removed else ""}><summary class="note">{n} sentence{"s" if n > 1 else ""} '
                      f'removed: {reason}.</summary>{"".join(clipping(s, store, documents, links, removed=True) for s in removed)}</details>')
+    parts.append(receipt_links(receipt, "answer-receipt"))
     t = reply.trace
     cited = {s.passage_id for s in a.sentences}
     parts.append(f'<details class="trace"{" open" if show_trace else ""}><summary>How these passages were found</summary>'
@@ -382,7 +400,8 @@ def _diff_html(ops: list[tuple[str, str]]) -> str:
     return " ".join(out)
 
 
-def draft_report_html(report: dict, documents: dict, links: Links = LINKS, title: str = "Every quotation, checked") -> str:
+def draft_report_html(report: dict, documents: dict, links: Links = LINKS, title: str = "Every quotation, checked",
+                      receipt: dict | None = None) -> str:
     """A draft check (draft.DraftReport.as_dict()): the flagged items first, then the ones found, each in place."""
     sm = report["summary"]
     items = report["items"]
@@ -406,7 +425,8 @@ def draft_report_html(report: dict, documents: dict, links: Links = LINKS, title
             f' in code; no model was used.{short}'
             + (" The draft was longer than is checked here; only its beginning was." if report.get("truncated") else "")
             + "</p>")
-    parts = [f'<article class="item report" id="report"><h1>{e(title)}</h1><p class="dek">{e(dek)}</p>{note}']
+    parts = [f'<article class="item report" id="report"><h1>{e(title)}</h1><p class="dek">{e(dek)}</p>{note}'
+             f'{receipt_links(receipt, "draft-check-receipt")}']
     if flagged:
         parts.append(f'<h2 class="near">Flagged ({len(flagged)})</h2><ol class="checks">'
                      + "".join(draft_item_html(i, documents, links) for i in flagged) + "</ol>")
@@ -503,6 +523,7 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
     from .cli import build
     from .ingest import pdf_text, read_documents
     from .pipeline import CORPUS, ask, index
+    from .receipt import answer_receipt
 
     corpus = corpus or CORPUS
     token = (os.environ.get("CITED_ANSWERS_UPLOAD_TOKEN", "") if upload_token is None else upload_token).strip()
@@ -602,7 +623,10 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                      f'<h2 class="near">Try</h2><ul class="examples">{examples}</ul>'
                      f'<h2 class="near">The documents</h2><ul class="docs">{docs}</ul></article>')
             return page("Ask the documents", form + intro, v)
-        return page(q, form + answer_page(q, run(q, v), store, docs_seen), v)
+        reply = run(q, v)
+        r = answer_receipt(reply, store, documents, engines_line(settings).split(" · ")[0].removeprefix("Answers by "),
+                           settings.judge or "the heuristic stand-in")
+        return page(q, form + answer_page(q, reply, store, docs_seen, receipt=r), v)
 
     @api.get("/documents", response_class=HTMLResponse)
     def document_list(request: Request, added: str = Query(""), refused: str = Query("")) -> str:
@@ -743,8 +767,11 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
                 return check_page(v, draft, error=str(exc))
         if not text.strip():
             return check_page(v, error="Paste a draft or choose its file first.")
+        from .receipt import draft_receipt
+
         report = run_check(text, v)
-        return check_page(v, text[:MAX_DRAFT_CHARS], draft_report_html(report, visible(v)))
+        receipt = draft_receipt(text[:MAX_DRAFT_CHARS], report, visible(v))
+        return check_page(v, text[:MAX_DRAFT_CHARS], draft_report_html(report, visible(v), receipt=receipt))
 
     @api.post("/api/check")
     async def api_check(request: Request) -> dict[str, Any]:

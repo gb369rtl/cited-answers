@@ -11,6 +11,7 @@ the app on ports 8061 and 8063 with `uv run` and stops them after.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -90,6 +91,12 @@ def main() -> int:
                     pg.fill("#q", QUESTION)
                     pg.click("form.ask button")
                     pg.wait_for_selector("#run a.pdflink", timeout=30000)
+                    if not again:  # the receipt downloads under the live app's Content-Security-Policy
+                        with pg.expect_download() as dl:
+                            pg.click('#run p.receipt a[download$=".json"]')
+                        receipt = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+                        print(f"[{width}] live receipt: {dl.value.suggested_filename}, {receipt['kind']}, "
+                              f"{len(receipt['sentences'])} sentence(s)")
                     pg.click("#run a.pdflink")
                     if again:
                         pg.wait_for_selector("#pdfagain", timeout=10000)
