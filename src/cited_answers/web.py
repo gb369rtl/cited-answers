@@ -52,6 +52,9 @@ class Links:
     def scores(self) -> str:
         return "/scores"
 
+    def check(self) -> str:
+        return "/check"
+
 
 LINKS = Links()
 
@@ -64,7 +67,7 @@ def shell(title: str, body: str, engines: str = "", viewer: str = "", links: Lin
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title><link rel="icon" href="data:,">{head}
 <link rel="stylesheet" href="{e(links.static('agate.css'))}"></head><body>{top}
-<header class="mast"><a href="{e(links.home())}">Ask the documents</a><a href="{e(links.documents())}">Documents</a><a href="{e(links.scores())}">Scores</a>{line}</header>{body}</body></html>"""
+<header class="mast"><a href="{e(links.home())}">Ask the documents</a><a href="{e(links.check())}">Check a draft</a><a href="{e(links.documents())}">Documents</a><a href="{e(links.scores())}">Scores</a>{line}</header>{body}</body></html>"""
 
 
 def nice_date(iso: str | None) -> str:
@@ -265,6 +268,124 @@ def render_document(text: str, start: int | None, end: int | None, begin: int = 
         else:
             out.append(f"<p>{marked(body, b0)}</p>")
     return "".join(out)
+
+
+DRAFT_HOW = ("Paste a draft (a brief, a report, an AI's answer) or choose its file. Every quotation in it is looked for in "
+             "the documents, in code: in double or single quotation marks, in guillemets, or a block quote (lines that "
+             "start with &gt;). Elisions (...) and bracketed changes ([t]he) are allowed. A sentence can name its source "
+             "as [document] or [document, p. 3]; its quotations must then be in that document, on that page.")
+
+
+def draft_form(text: str = "", links: Links = LINKS, off: str = "", file_types: str = ".txt,.md,.html,.htm,.pdf",
+               method: str = "post") -> str:
+    """The draft box. With `off` (a sentence of HTML), it is shown disabled, with that sentence under it."""
+    dis = " disabled" if off else ""
+    return (f'<form class="draftcheck" id="draftform" action="{e(links.check())}#report" method="{method}" '
+            f'enctype="multipart/form-data">'
+            f'<label for="draft">Your draft</label>'
+            f'<textarea id="draft" name="draft" rows="10" spellcheck="false"{dis}>{e(text)}</textarea>'
+            f'<label for="draftfile">Or its file</label><input id="draftfile" name="file" type="file" accept="{e(file_types)}"{dis}>'
+            f'<button{dis}>Check every quotation</button><p class="hint">{DRAFT_HOW}</p>'
+            + (f'<p class="hint off">{off}</p>' if off else "") + "</form>")
+
+
+STAMPS = {"found": "Found", "close": "Close, not verbatim", "not_found": "Not found", "other_document": "Another document",
+          "other_page": "Another page", "unknown_document": "Unknown document", "consistent": "Words match (heuristic)",
+          "inconsistent": "Not in the cited document (heuristic)"}
+
+
+def _place(c: dict) -> str:
+    """Title › Section, page N."""
+    section = (c.get("section") or "").split(" > ", 1)[-1]
+    page = f", page {c['page']}" if c.get("page") else ""
+    stale = f" ({c['status']})" if c.get("status") and c["status"] != "current" else ""
+    return f'{c.get("title") or c.get("document")}{stale}' + (f" › {section}" if section and section != c.get("title") else "") + page
+
+
+def _context(item: dict) -> str:
+    """The draft's sentence, with the quotation in it marked."""
+    sentence, text = item["sentence"], item["text"]
+    i = sentence.find(text) if item["kind"] == "quotation" else -1
+    body = e(sentence) if i < 0 else f'{e(sentence[:i])}<mark>{e(text)}</mark>{e(sentence[i + len(text):])}'
+    return f'<p class="ctx"><span class="line">Line {item["line"]}</span>{body}</p>'
+
+
+def draft_item_html(item: dict, documents: dict, links: Links) -> str:
+    from .draft import word_diff
+
+    c = item.get("check") or {}
+    status = item["status"]
+    stamp = f'<b class="stamp{" flag" if item["flagged"] else ""}">{e(STAMPS.get(status, status))}</b>'
+    parts = [_context(item), f'<p class="verdict">{stamp} {e(item["verdict"])}</p>']
+    if item["kind"] == "cited sentence":
+        if c.get("passage_id"):
+            href = links.document(c["document"], c["start"], c["end"])
+            parts.append(f'<blockquote class="clip"><p>{e(c.get("text", "")[:600])}</p><footer><span class="src">'
+                         f'{e(_place(c))}</span> · the passage nearest the sentence · <a href="{e(href)}">in the document</a>'
+                         f'</footer></blockquote>')
+    elif c.get("found") or status in ("close", "other_document", "other_page", "unknown_document") and c.get("document"):
+        d = documents.get(c.get("document"))
+        shown = d.text[c["start"]:c["end"]] if d is not None and c.get("start", -1) >= 0 else c.get("quote", "")
+        body = e(shown) if status != "close" else _diff_html(word_diff(item["text"], shown))
+        how = {"exact": "found exactly ✓", "normalised": "found after normalising quotes, dashes and spaces ✓",
+               "with omissions": "found, with the omissions marked ✓", "fuzzy": f"close match ({c.get('similarity', 0):.0f}%)"
+               }.get(c.get("match"), c.get("match", ""))
+        href = links.document(c["document"], c["start"], c["end"]) if d is not None else ""
+        link = f' · <a href="{e(href)}">in the document</a>' if href else ""
+        parts.append(f'<blockquote class="clip{" diff" if status == "close" else ""}"><p>{body}</p><footer><span class="src">'
+                     f'{e(_place(c))}</span> · <span class="check">{e(how)}</span>{link}</footer></blockquote>')
+    elif c.get("closest"):
+        cl = c["closest"]
+        href = links.document(cl["document"], cl["start"], cl["end"]) if cl.get("document") in documents else ""
+        link = f' · <a href="{e(href)}">in the document</a>' if href else ""
+        parts.append(f'<p class="note">The closest text the documents hold ({c.get("similarity", 0):.0f}% similar); struck '
+                     f'words are the draft\'s, underlined ones the document\'s:</p>'
+                     f'<blockquote class="clip diff"><p>{_diff_html(word_diff(c.get("quote") or item["text"], cl["text"]))}</p><footer>'
+                     f'<span class="src">{e(_place(cl))}</span>{link}</footer></blockquote>')
+    else:
+        parts.append('<p class="note">Nothing in the documents comes close to these words.</p>')
+    return f'<li class="check {e(status)}">{"".join(parts)}</li>'
+
+
+def _diff_html(ops: list[tuple[str, str]]) -> str:
+    out = []
+    for kind, words in ops:
+        out.append(e(words) if kind == "same" else f'<del title="in the draft">{e(words)}</del>' if kind == "draft"
+                   else f'<ins title="in the document">{e(words)}</ins>')
+    return " ".join(out)
+
+
+def draft_report_html(report: dict, documents: dict, links: Links = LINKS, title: str = "Every quotation, checked") -> str:
+    """A draft check (draft.DraftReport.as_dict()): the flagged items first, then the ones found, each in place."""
+    sm = report["summary"]
+    items = report["items"]
+    flagged = [i for i in items if i["flagged"]]
+    found = [i for i in items if not i["flagged"]]
+    q = sm["quotations"]
+    dek = (f'{q} quotation{"s" if q != 1 else ""}: {sm["found"]} found word for word'
+           + (f', {sm["close"]} close but not verbatim' if sm.get("close") else "")
+           + (f', {sm["not_found"]} not found' if sm["not_found"] else "")
+           + (f', {sm["found_elsewhere"]} found in another document or on another page than the one cited' if sm["found_elsewhere"] else "")
+           + "." + (f' {sm["cited_sentences"]} cited sentence{"s" if sm["cited_sentences"] != 1 else ""} without a quotation, '
+                    f'compared by a heuristic.' if sm["cited_sentences"] else ""))
+    if not items:
+        dek = "No quotations of three words or more, and no citations of the documents, were found in this draft."
+    skipped = report.get("skipped_short") or []
+    note = (f'<p class="note">Checked against {report["documents_checked"]} document{"s" if report["documents_checked"] != 1 else ""}'
+            f' in code; no model was used. {len(skipped)} quoted phrase{"s" if len(skipped) != 1 else ""} of fewer than three '
+            f'words {"were" if len(skipped) != 1 else "was"} not checked'
+            + (f' ({e(", ".join(chr(8220) + x + chr(8221) for x in skipped[:6]))}{", …" if len(skipped) > 6 else ""})' if skipped else "")
+            + "." + (" The draft was longer than is checked here; only its beginning was." if report.get("truncated") else "")
+            + "</p>")
+    parts = [f'<article class="item report" id="report"><h1>{e(title)}</h1><p class="dek">{e(dek)}</p>{note}']
+    if flagged:
+        parts.append(f'<h2 class="near">Flagged ({len(flagged)})</h2><ol class="checks">'
+                     + "".join(draft_item_html(i, documents, links) for i in flagged) + "</ol>")
+    if found:
+        parts.append(f'<h2 class="near">Found ({len(found)})</h2><ol class="checks">'
+                     + "".join(draft_item_html(i, documents, links) for i in found) + "</ol>")
+    parts.append("</article>")
+    return "".join(parts)
 
 
 def ask_form(q: str = "", links: Links = LINKS, off: str = "") -> str:
@@ -521,6 +642,56 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
         if d is None or not v.can_see(d.meta):  # the same answer either way, so a hidden name is not confirmed
             raise HTTPException(404, "no such document")
         return page(d.title, document_body(d, start, end, visible(v)), v)
+
+    def check_page(v: Viewer, text: str = "", report: str = "", error: str = "") -> str:
+        docs_seen = visible(v)
+        err = f'<p class="notice refused">{e(error)}</p>' if error else ""
+        intro = (f'<article class="item intro"><h1>Check a draft</h1><p class="dek">Every quotation in your draft is looked for in '
+                 f'the {len(docs_seen)} documents here, in code, with no model: found word for word, or flagged with the '
+                 f'closest text they hold.</p>{err}</article>')
+        return page("Check a draft", intro + draft_form(text) + report, v)
+
+    def run_check(text: str, v: Viewer) -> dict[str, Any]:
+        from .draft import check_draft
+        from .library import Library
+
+        with lock:
+            return check_draft(text, Library.over(store, documents, v)).as_dict()
+
+    @api.get("/check", response_class=HTMLResponse)
+    def check_get(request: Request) -> str:
+        return check_page(viewer_of(request))
+
+    @api.post("/check", response_class=HTMLResponse)
+    async def check_post(request: Request, draft: str = Form(""), file: UploadFile | None = File(None)) -> str:
+        from .draft import MAX_DRAFT_CHARS, draft_text
+
+        v = viewer_of(request)
+        text = draft
+        if file is not None and file.filename:
+            data = await file.read(MAX_PDF_BYTES + 1)
+            try:
+                if len(data) > MAX_PDF_BYTES:
+                    raise ValueError(f"{file.filename}: larger than {MAX_PDF_BYTES // 1_000_000} MB")
+                text = draft_text(file.filename, data)
+            except ValueError as exc:
+                return check_page(v, draft, error=str(exc))
+        if not text.strip():
+            return check_page(v, error="Paste a draft or choose its file first.")
+        report = run_check(text, v)
+        return check_page(v, text[:MAX_DRAFT_CHARS], draft_report_html(report, visible(v)))
+
+    @api.post("/api/check")
+    async def api_check(request: Request) -> dict[str, Any]:
+        """{"draft": "..."} in, the report as JSON out."""
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "send {\"draft\": \"...\"} as JSON") from None
+        text = str((body or {}).get("draft") or "")
+        if not text.strip():
+            raise HTTPException(400, "the draft is empty")
+        return run_check(text, viewer_of(request))
 
     @api.get("/api/ask")
     def api_ask(request: Request, q: str = Query(..., min_length=1)) -> dict[str, Any]:

@@ -205,7 +205,6 @@
     status.replaceChildren();
     const say = (text, cls) => status.append(el("p", cls || "hint", text));
     const files = $("#files").files;
-    if (!key()) { say("Uploading needs your key: add it under “Who answers” first.", "notice refused"); keyInput.focus(); return; }
     if (!files.length) { say("Choose one or more files first.", "notice refused"); return; }
     busy = true;
     const button = ev.target.querySelector("button");

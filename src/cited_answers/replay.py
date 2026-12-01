@@ -39,8 +39,8 @@ from .pipeline import CORPUS, Reply
 from .quotes import locate
 from .score import load_questions
 from .search import SearchSettings, search
-from .web import (STATIC, Links, answer_page, ask_form, document_body, documents_table, e, engines_line, nice_date,
-                  scores_page, shell)
+from .web import (STATIC, Links, answer_page, ask_form, document_body, documents_table, draft_form, draft_report_html, e,
+                  engines_line, nice_date, scores_page, shell)
 
 DATA = Path("replay/data")
 BAND = "replayed: not live"
@@ -91,6 +91,9 @@ class SiteLinks(Links):
 
     def scores(self) -> str:
         return f"{self.root}scores.html"
+
+    def check(self) -> str:
+        return f"{self.root}check.html"
 
 
 @dataclass
@@ -213,6 +216,25 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
                                                              show_trace=bool(item.get("trace"))) + about
         _write(out / "answers" / f"{q.id}.html", page(q.question, body, links, band_run), pages)
 
+    if manifest.get("draft"):  # the sample draft, checked now: deterministic, no model
+        from .draft import check_draft
+        from .library import Library
+
+        text = (data / manifest["draft"]).read_text(encoding="utf-8")
+        report = check_draft(text, Library.over(store, documents)).as_dict()
+        top = site.links(0)
+        check_off = (f'In the replay the box is not live: this is the sample draft above, checked when this site was built. '
+               + (f'<a href="{e(live.rstrip("/"))}/check">Check your own draft live</a> (no key needed), or ' if live else "")
+               + f'<a href="{e(quick)}">run it yourself</a>.')
+        intro = (f'<article class="item intro"><h1>Check a draft</h1><p class="dek">Every quotation in a draft is looked for '
+                 f'in the documents, in code, with no model: found word for word, or flagged with the closest text they hold '
+                 f'and the words that differ. Below, a sample memo (invented, like the documents) checked against the ten '
+                 f'sample documents.</p></article>')
+        body = intro + draft_form(text, top, check_off) + draft_report_html(report, documents, top)
+        _write(out / "check.html", page("Check a draft", body, top, f"A check of the sample draft against the sample "
+                                                                    f"documents, computed in code when this site was built "
+                                                                    f"(no model), {BAND}."), pages)
+
     _write(out / "index.html", page("Cited Answers: recorded runs, replayed", landing(site, items, questions, rows, off, live),
                                     site.links(0), band_site), pages)
 
@@ -238,12 +260,15 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
 def doors(live: str) -> str:
     """The landing page's first lines: try it live, see a recorded run, run it yourself, in that order."""
     if live:
-        first = f'<a class="door live" href="{e(live)}">Try it live</a>'
+        first = (f'<a class="door live" href="{e(live)}">Try it live</a>'
+                 f'<a class="door live" href="{e(live.rstrip("/"))}/check">Check my draft</a>')
         line = ("Live: ask the sample documents with no key (a no-model stand-in answers, labelled as such), or bring your "
-                "own Anthropic API key and documents.")
+                "own Anthropic API key and documents. Checking a draft's quotations needs no key at all.")
     else:
-        first = '<a class="door pending" href="#run">Live version: being deployed</a>'
-        line = "The live version is being deployed. Until then, run it yourself with one command, or see the recorded runs."
+        first = ('<a class="door pending" href="#run">Live version: being deployed</a>'
+                 '<a class="door" href="check.html">Check a draft (a sample, checked)</a>')
+        line = ("The live version is being deployed. Until then, run it yourself with one command, see the recorded runs, "
+                "or see a sample draft's quotations checked.")
     return (f'<nav class="doors" aria-label="Ways to see it">{first}<a class="door" href="#replays">See a recorded run</a>'
             f'<a class="door" href="#run">Run it yourself</a></nav><p class="hint">{e(line)}</p>')
 

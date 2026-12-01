@@ -137,8 +137,8 @@ def tools_of(server):
 
 def test_the_server_lists_its_tools_with_honest_annotations():
     tools = {t.name: t for t in tools_of(build_server(CORPUS, settings=Settings()))}
-    assert set(tools) == {"search", "verify_quotes", "ask", "add_documents", "list_documents"}
-    for name in ("search", "verify_quotes", "list_documents"):
+    assert set(tools) == {"search", "verify_quotes", "check_draft", "ask", "add_documents", "list_documents"}
+    for name in ("search", "verify_quotes", "check_draft", "list_documents"):
         a = tools[name].annotations
         assert a.read_only_hint is True and a.open_world_hint is False and a.destructive_hint is False
     assert tools["ask"].annotations.open_world_hint is True  # it may call the user's model provider

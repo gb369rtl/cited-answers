@@ -66,7 +66,10 @@ def test_every_page_says_it_is_a_recorded_run_replayed_not_live(site):
     for p in pages(site):
         text = p.read_text(encoding="utf-8")
         band = text.split('<p class="replay">', 1)[1].split("</p>", 1)[0]
-        assert band.startswith("Recorded run") and BAND in band and "Claude Opus 5.5" in band, p
+        if p.name == "check.html":  # not a model's run: a check computed in code when the site was built, and it says so
+            assert band.startswith("A check of the sample draft") and "(no model)" in band and BAND in band, p
+        else:
+            assert band.startswith("Recorded run") and BAND in band and "Claude Opus 5.5" in band, p
         assert text.index('<p class="replay">') < text.index('<header class="mast">'), p
     assert "no-model stand-in (the grids)" in (site / "scores.html").read_text(encoding="utf-8")
 
@@ -188,7 +191,8 @@ def test_with_a_live_address_try_it_live_comes_first_and_links_there(tmp_path):
     url = "https://cited-answers.example.org/"
     build_site(DATA, out, live=url)
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert doors_of(page) == [(url, "Try it live"), ("#replays", "See a recorded run"), ("#run", "Run it yourself")]
+    assert doors_of(page) == [(url, "Try it live"), (url.rstrip("/") + "/check", "Check my draft"),
+                              ("#replays", "See a recorded run"), ("#run", "Run it yourself")]
     assert page.index('<nav class="doors"') < page.index('<form class="ask"') < page.index("<h1>Cited Answers</h1>")
     answer = (out / "answers" / f"{REPLAYED[0]}.html").read_text(encoding="utf-8")
     assert f'<a href="{url}">try it live</a>' in answer and f'<a href="{url}">Try it live</a>' in answer  # the note, the band
@@ -199,8 +203,8 @@ def test_until_it_is_deployed_the_button_says_so_and_points_to_run_it_yourself(t
     out = tmp_path / "site"
     build_site(DATA, out, live="")
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert doors_of(page) == [("#run", "Live version: being deployed"), ("#replays", "See a recorded run"),
-                              ("#run", "Run it yourself")]
+    assert doors_of(page) == [("#run", "Live version: being deployed"), ("check.html", "Check a draft (a sample, checked)"),
+                              ("#replays", "See a recorded run"), ("#run", "Run it yourself")]
     assert 'id="run">Run it yourself</h2>' in page and "try it live" not in page.lower()
     assert check_site(out) == []  # the #run and #replays anchors exist
 
@@ -228,3 +232,11 @@ def test_the_landing_page_shows_how_to_use_it_from_your_own_ai_tool(site):
     assert "cited-answers-mcp" in part and "verify_quotes" in part and "no model" in part
     assert "#use-it-with-your-own-ai-tool" in part and "Codex" in part and "Cursor" in part and "Gemini" in part
     assert page.index('id="run"') < page.index('id="own-tool"')
+
+
+def test_the_check_page_shows_the_sample_draft_checked_in_code(site):
+    page = (site / "check.html").read_text(encoding="utf-8")
+    assert "<textarea" in page and " disabled>" in page and "computed in code when this site was built (no model)" in page
+    assert "Flagged (" in page and '<del title="in the draft">ten</del>' in page and '<ins title="in the document">five</ins>' in page
+    assert "found in IT security standard, not in Leave policy" in page
+    assert 'href="check.html">Check a draft</a>' in page  # the masthead

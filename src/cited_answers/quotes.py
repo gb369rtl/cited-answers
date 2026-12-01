@@ -5,7 +5,8 @@ dashes, a soft hyphen, a word broken across a line, doubled spaces. So both text
 normalised first (Unicode NFKC, quote and dash folding, soft hyphens and line-break
 hyphenation removed, whitespace collapsed) and the quote is searched for exactly. If that
 fails, a fuzzy alignment is allowed only above a high similarity and for quotes of some
-length, and is reported as such. The result keeps the character offsets in the original
+length, and is reported as such; even then it may not change a number, a negation or a modal verb ("ten" for
+"five", "must" for "may"), the words that make a quotation false while it stays 95% similar. The result keeps the character offsets in the original
 passage, for highlighting, and how it matched.
 """
 
@@ -73,6 +74,27 @@ def locate(quote: str, passage: str) -> Located:
         from rapidfuzz import fuzz
 
         r = fuzz.partial_ratio_alignment(nq, np_, score_cutoff=FUZZY_CUTOFF)
-        if r is not None:
+        if r is not None and same_facts(nq, np_[r.dest_start:r.dest_end]):
             return Located(True, "fuzzy", where[r.dest_start], where[max(r.dest_end - 1, r.dest_start)] + 1, r.score)
     return Located(False, "not found")
+
+
+NUMBER_WORDS = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+                "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty",
+                "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "thousand", "million", "billion", "first",
+                "second", "third", "fourth", "fifth", "half", "double", "twice", "once"}
+NEGATIONS = {"not", "no", "never", "nor", "none", "nothing", "neither", "without", "cannot", "can't", "won't", "don't",
+             "doesn't", "isn't", "aren't", "wasn't", "shall not", "mustn't", "shouldn't"}
+MODALS = {"may", "must", "shall", "should", "will", "can", "might", "could", "would", "need", "required", "optional"}
+
+
+def facts(text: str) -> list[str]:
+    """The words a close match may not change: numbers, number words, negations and modal verbs, in order."""
+    words = re.findall(r"\d+(?:[.,:]\d+)*|[a-z]+(?:'[a-z]+)?", text.lower())
+    return [w for w in words if w[0].isdigit() or w in NUMBER_WORDS or w in NEGATIONS or w in MODALS]
+
+
+def same_facts(quote: str, matched: str) -> bool:
+    """A fuzzy match counts only if it changes no number, negation or modal verb: "ten days" is not "five days", and
+    "may refuse" is not "must refuse", however similar the rest."""
+    return facts(quote) == facts(matched)

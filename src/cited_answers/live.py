@@ -52,8 +52,8 @@ from .llm.prices import price_for
 from .pdfwork import PdfLimits, read_isolated
 from .search import SearchSettings
 from .store import MemoryStore
-from .web import (EXAMPLES, LINKS, STATIC, answer_page, ask_form, document_body, documents_table, e, safe_name, scores_page,
-                  shell)
+from .web import (EXAMPLES, LINKS, STATIC, answer_page, ask_form, document_body, documents_table, draft_form,
+                  draft_report_html, e, safe_name, scores_page, shell)
 
 log = logging.getLogger("cited_answers.live")
 
@@ -76,6 +76,8 @@ class Limits:
     max_cap_usd: float = 5.00
     max_sessions: int = 2000
     max_sessions_with_documents: int = 25
+    max_draft_chars: int = 100_000  # a draft to check, about 30 pages
+    max_draft_bytes: int = 2_000_000  # its file
 
 
 LIMITS = Limits()
@@ -555,7 +557,7 @@ def key_panel(lim: Limits, passage_chars: float) -> str:
             f'<div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." '
             f'aria-describedby="key-line"><button>Use this key</button></div>'
             f'<p class="hint" id="key-line">{e(KEY_LINE)} <a href="https://console.anthropic.com/">Get a key at console.anthropic.com</a>.</p>'
-            f'<p class="status" id="keystatus" role="status">No key: the no-model stand-in answers, on the sample documents only. '
+            f'<p class="status" id="keystatus" role="status">No key: the no-model stand-in answers. '
             f'It copies the passage sentence that best covers the question; it is not a model.</p>'
             f'<div class="pair"><label for="model">Model</label><select id="model">{model_options(passage_chars)}</select></div>'
             f'<div class="pair"><label for="cap">Stop a question that could pass (US$)</label>'
@@ -583,7 +585,7 @@ def docs_panel(own: Own | None, lim: Limits) -> str:
             f'<input id="files" name="files" type="file" accept=".pdf,.txt,.md,.html,.htm" multiple>'
             f'<button>Upload and index</button>'
             f'<p class="hint">PDF (with a text layer), plain text, Markdown or HTML: up to {lim.max_files} files and '
-            f'{lim.max_total_bytes // 1_000_000} MB in all, {lim.max_text_chars:,} characters of text. Needs your key. Kept in '
+            f'{lim.max_total_bytes // 1_000_000} MB in all, {lim.max_text_chars:,} characters of text. No key needed. Kept in '
             f'this server\'s memory for this session only; nothing is written to disk.</p></form></section>')
 
 
@@ -618,6 +620,19 @@ def labelled(answer_html: str, label: str) -> str:
 def standin_label() -> str:
     return ('<p class="who"><b class="stamp">Stand-in</b> Answered by the no-model stand-in, not a model: it copies the passage '
             'sentence that best covers the question, and a heuristic checks support. Add your key for Claude.</p>')
+
+
+def check_intro(own: Own | None, lim: Limits, error: str = "") -> str:
+    """The check page's head: what it does, which documents it checks against, and that no key is needed."""
+    whose = (f"your {len(own.documents)} document{'s' if len(own.documents) != 1 else ''}" if own else
+             "the ten sample documents (upload your own on the home page; no key needed)")
+    err = f'<p class="notice refused" role="alert">{e(error)}</p>' if error else ""
+    return (f'<article class="item intro"><h1>Check my draft</h1><p class="dek">Every quotation in your draft is looked for in '
+            f'the documents, in code, with no model and no key: found word for word, or flagged with the closest text they '
+            f'hold and the words that differ.</p><p>Checking against <b>{whose}</b>. <a href="/#docspanel">Change the '
+            f'documents</a></p><p class="hint">Drafts up to {lim.max_draft_chars:,} characters, or a .txt, .md, .html or '
+            f'.pdf file up to {lim.max_draft_bytes // 1_000_000} MB. It counts as one of your {lim.runs_per_hour} runs an '
+            f'hour. Nothing is kept: the draft is checked and forgotten.</p>{err}</article>')
 
 
 def model_label(model: str, u: Usage) -> str:
@@ -780,19 +795,16 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         chars = (sum(len(p.text) for p in st.passages.values()) / max(len(st.passages), 1)) if own else sample_chars
         answer = ""
         if q.strip():  # without JavaScript: the stand-in answers the sample documents
-            if own:
-                answer = ('<p class="notice">Your documents are answered with your key, which this page sends only from '
-                          'JavaScript. Turn it on, or use the sample documents.</p>')
+            try:
+                start_run(request)
+            except Refused as exc:
+                answer = f'<p class="notice refused">{e(exc.message)}</p>'
             else:
                 try:
-                    start_run(request)
-                except Refused as exc:
-                    answer = f'<p class="notice refused">{e(exc.message)}</p>'
-                else:
-                    try:
+                    with s.lock:
                         answer = answer_with_standin(q.strip()[: limits.max_question_chars], st, docs)
-                    finally:
-                        slots.give()
+                finally:
+                    slots.give()
         body = home_body(s.own, limits, ended, chars, runs.left(address(request)), samples, q.strip(), answer)
         return page(q.strip() or "Ask the documents (live)", body, request, s, new)
 
@@ -822,6 +834,67 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             r.status_code = 404
             return r
         return page(d.title, document_body(d, start, end, docs), request, s, new)
+
+    @api.get("/check", response_class=HTMLResponse)
+    def check_get(request: Request) -> HTMLResponse:
+        s, ended, new = session_of(request)
+        notice = f'<p class="notice" role="status">{e(ENDED.format(idle=limits.idle_minutes))}</p>' if ended else ""
+        body = f'<div class="wrap">{notice}</div>{check_intro(s.own, limits)}{draft_form()}'
+        return page("Check my draft (live)", body, request, s, new)
+
+    @api.post("/check", response_class=HTMLResponse)
+    async def check_post(request: Request) -> HTMLResponse:
+        """A draft from the form (pasted, or its file), checked against the session's documents; works without JavaScript."""
+        from fastapi.concurrency import run_in_threadpool
+
+        from .draft import check_draft, draft_text
+        from .library import Library
+
+        s, ended, new = session_of(request)
+        text, error = "", ""
+        try:
+            try:
+                form = await request.form(max_files=1, max_fields=4)
+            except TooLarge:
+                raise
+            except Exception:  # noqa: BLE001 - more than one file, or a body that is not a form
+                raise Refused("Send one draft at a time, from this page.", 400) from None
+            text = str(form.get("draft") or "")
+            item = form.get("file")
+            if isinstance(item, UploadFile) and item.filename:
+                data = await item.read()
+                if len(data) > limits.max_draft_bytes:
+                    raise Refused(f"The draft's file is larger than {limits.max_draft_bytes // 1_000_000} MB.", 413)
+                reader = lambda d: read_isolated(d, PdfLimits(max_pages=limits.max_pdf_pages, max_chars=limits.max_draft_chars))[0]  # noqa: E731
+                try:
+                    text = await run_in_threadpool(draft_text, item.filename, data, reader)
+                except ValueError as exc:
+                    raise Refused(str(exc), 400) from None
+            await form.close()
+            if not text.strip():
+                raise Refused("Paste a draft or choose its file first.", 400)
+            if len(text) > limits.max_draft_chars:
+                raise Refused(f"Drafts are checked up to {limits.max_draft_chars:,} characters here; this one has "
+                              f"{len(text):,}. Check it in parts, or run it yourself (no limit).", 400)
+            start_run(request)
+        except Refused as exc:
+            body = f'{check_intro(s.own, limits, exc.message)}{draft_form(text[: limits.max_draft_chars])}'
+            r = page("Check my draft (live)", body, request, s, new)
+            r.status_code = exc.status
+            return r
+
+        def run() -> tuple[str, dict]:
+            with s.lock:
+                st, docs, _ = current(s)
+                report = check_draft(text, Library.over(st, docs)).as_dict()
+                return draft_report_html(report, docs), report
+
+        try:
+            html_report, _ = await run_in_threadpool(run)
+        finally:
+            slots.give()
+        body = f'{check_intro(s.own, limits)}{draft_form(text)}{html_report}'
+        return page("Check my draft (live)", body, request, s, new)
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores(request: Request) -> HTMLResponse:
@@ -886,8 +959,6 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 raise Refused(f"The cap must be between $0.01 and ${limits.max_cap_usd:.2f}.", 400)
             if ended and body.get("documents") == "own":
                 raise Refused(ENDED.format(idle=limits.idle_minutes), 410, ended=True)
-            if s.own is not None and key is None:
-                raise Refused("Your own documents are answered with your key. Add it above, or use the sample documents.", 400)
             start_run(request)
         except Refused as exc:
             return refused(exc, s, request, new)
@@ -906,7 +977,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                     emit({"stage": stages[stage](d)})
 
                 if key is None:
-                    emit({"stage": "No key: the no-model stand-in answers, on the sample documents."})
+                    emit({"stage": "No key: the no-model stand-in answers."})
                     reply = ask(q, st, embedder, reranker, extractive_llm(), search_settings, judge=None, on_unsupported="flag",
                                 progress=progress)
                     return {"html": labelled(answer_page(q, reply, st, docs), standin_label()), "standin": True, "left": left}
@@ -940,9 +1011,6 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         try:
             require_script(request)
             key = visitor_key(request)
-            if key is None:
-                raise Refused("Uploading your own documents needs your Anthropic API key: Claude answers them. "
-                              "Without a key, the stand-in answers the sample documents.", 400)
             if s.own is None and sessions.with_documents() >= limits.max_sessions_with_documents:
                 raise Refused("Busy: this small server is holding as many visitors' documents as it can. Try again in a few "
                               "minutes, or use the sample documents.", 503)
@@ -968,8 +1036,9 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         left = runs.left(address(request))
 
         def job(emit: Callable[[dict], None]) -> dict:
-            emit({"stage": "Checking your key with Anthropic (this costs nothing)…"})
-            check_key(key, url)
+            if key is not None:  # a key given with the upload must work; without one the stand-in answers
+                emit({"stage": "Checking your key with Anthropic (this costs nothing)…"})
+                check_key(key, url)
             with s.lock:
                 own = s.own or Own()
                 skipped = list(refusals)
@@ -1105,7 +1174,8 @@ class Guard:
             return await self.app(scope, receive, send)
         t0 = time.perf_counter()
         path = scope.get("path", "")
-        limit = self.limits.max_total_bytes + 512_000 if path == "/api/documents" else 64_000
+        limit = (self.limits.max_total_bytes + 512_000 if path == "/api/documents" else
+                 self.limits.max_draft_bytes + max(self.limits.max_draft_chars * 4, 64_000) if path == "/check" else 64_000)
         headers = dict(scope.get("headers") or [])
         status = {"code": 500}
         try:

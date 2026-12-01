@@ -11,6 +11,7 @@ The tools do the work that must not be left to a model, and the user's own clien
 - `ask`: a whole checked answer, every sentence quoting its passage, or "not covered". This one needs a model, and
   uses the provider the user configured in this server's environment (CITED_ANSWERS_ANSWERER, with that provider's
   key); with none it is the no-model stand-in, and says so.
+- `check_draft`: every quotation in a draft found or flagged, and `[document, p. N]` citations checked. No model.
 - `add_documents`, `list_documents`: what is indexed. Files are read only inside the server's roots.
 
 It never uses MCP sampling (deprecated in the 2026-07-28 specification), holds no credentials but the provider key
@@ -48,6 +49,8 @@ To answer a question from the documents yourself: call `search`, write each sent
 a passage, then call `verify_quotes` with your quotes (and the passage_id each came from). Remove or fix every sentence
 whose quote is not found; never present an unverified quotation as the document's words. If the passages do not answer
 the question, say the documents do not cover it.
+
+To check a draft that quotes the documents (yours or the user's), call `check_draft` with its text.
 
 Or call `ask` for a finished, checked answer (it uses the model configured for this server, or a no-model stand-in).
 
@@ -133,6 +136,21 @@ def build_server(corpus: Path | None = None, roots: list[Path] | None = None, se
         ok = [c for c in checked if c["found"] and c.get("in_named_passage", True)]
         return {"checked": checked, "found": len(ok), "not_found": len(checked) - len(ok),
                 "all_found": len(ok) == len(checked), "note": UNTRUSTED}
+
+    @server.tool(title="Check a draft's quotations", annotations=ToolAnnotations(
+        title="Check a draft's quotations", readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
+    def check_draft(text: Annotated[str, Field(description="The draft: Markdown or plain text, up to 200,000 characters.",
+                                               min_length=1, max_length=200_000)]) -> dict[str, Any]:
+        """Check every quotation in a draft (a brief, a report, your own answer) against the user's documents, in code
+        with no model: text in double or single quotation marks, guillemets or a > block quote, with elisions (...) and
+        bracketed changes allowed. Each is found word for word (with its document, section, page and offsets), or
+        flagged: close but not verbatim, not found (with the closest text and the words that differ), or found in
+        another document or on another page than a [document, p. N] citation in its sentence names."""
+        from .draft import check_draft as run
+
+        lib = library()
+        need_documents(lib)
+        return {**run(text, lib).as_dict(), "note": UNTRUSTED}
 
     @server.tool(title="Ask the documents", annotations=ToolAnnotations(
         title="Ask the documents", readOnlyHint=True, destructiveHint=False, idempotentHint=False, openWorldHint=True))

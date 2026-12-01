@@ -72,6 +72,18 @@ class Library:
         self.not_indexed: list[tuple[str, str]] = []
         self.lock = threading.RLock()
 
+    @classmethod
+    def over(cls, store, documents: dict[str, Document], viewer: Viewer = EVERYONE) -> Library:
+        """A view of an index built elsewhere (the web app's, a hosted session's), for checking quotes in it: nothing is
+        read from disk, and only `documents` (those `viewer` may read) are searched."""
+        lib = cls.__new__(cls)
+        lib.settings, lib.roots, lib.store, lib.embedder, lib.reranker = None, [], store, None, None
+        lib.documents = {n: d for n, d in documents.items() if viewer.can_see(d.meta)}
+        lib.paths, lib.not_indexed, lib.lock, lib.viewer = {}, [], threading.RLock(), viewer
+        return lib
+
+    viewer: Viewer = EVERYONE
+
     # -- reading --
 
     def root_of(self, path: Path) -> Path:
@@ -172,11 +184,11 @@ class Library:
                        SearchSettings(mode=self.settings.mode, send=max(1, min(limit, 20))), viewer=viewer)
             return [self.passage_json(self.store.passage(pid)) for pid in t.sent]
 
-    def check(self, quote: str, passage_id: str | None = None, viewer: Viewer = EVERYONE) -> dict[str, Any]:
+    def check(self, quote: str, passage_id: str | None = None, viewer: Viewer | None = None) -> dict[str, Any]:
         """Where a quote is in the documents, or that it is not there with the closest text. With `passage_id`, the
         quote must also be in that passage (the answer contract): found elsewhere counts as not in the passage named."""
         with self.lock:
-            c = find_quote(quote, self.documents, self.store, viewer)
+            c = find_quote(quote, self.documents, self.store, viewer or self.viewer)
             return self.check_json(c, passage_id)
 
     def check_json(self, c: QuoteCheck, passage_id: str | None = None) -> dict[str, Any]:
@@ -186,6 +198,8 @@ class Library:
         place = c.where(self.documents, self.store)
         if c.found:
             out |= place
+            if c.how == "fuzzy":  # what the document really says, to copy
+                out["document_text"] = c.text
             if passage_id is not None:
                 p = self._passage(passage_id)
                 inside = p is not None and p.document == c.document and p.start <= c.start and c.end <= p.end

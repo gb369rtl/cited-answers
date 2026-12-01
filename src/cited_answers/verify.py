@@ -7,7 +7,7 @@ from outside: an agent's own draft, a brief, a report. So it is looked for in ev
 2. failing that, in the passages that share the most words with it (the word search, BM25), widened on both sides
    so a quote that runs across two passages is still found, with the same rule as the answer check: after
    normalising quotes, dashes, hyphenation and spaces, then a fuzzy alignment at 95% or better for quotes of 25
-   characters or more;
+   characters or more that changes no number, negation or modal verb;
 3. failing that, the closest text found in those passages is reported with its similarity, so a reader can see
    what the document really says.
 
@@ -22,7 +22,7 @@ from typing import Any
 
 from .access import EVERYONE, Viewer
 from .ingest import Document
-from .quotes import FUZZY_CUTOFF, MIN_FUZZY_CHARS, normalise
+from .quotes import FUZZY_CUTOFF, MIN_FUZZY_CHARS, normalise, same_facts
 
 CANDIDATES = 12  # passages, by shared words, in which a quote that is not exactly in any document is looked for
 CLOSEST_FLOOR = 60.0  # below this similarity the "closest text" is noise, and is not shown
@@ -99,6 +99,7 @@ def find_quote(quote: str, documents: dict[str, Document], store, viewer: Viewer
     from rapidfuzz import fuzz
 
     best: QuoteCheck | None = None
+    matched = ""
     for d, s0, s1 in windows:
         nt, where = normalise(d.text[s0:s1])
         if not nt:
@@ -106,14 +107,25 @@ def find_quote(quote: str, documents: dict[str, Document], store, viewer: Viewer
         r = fuzz.partial_ratio_alignment(nq, nt)
         if r is None or (best is not None and r.score <= best.score):
             continue
-        start, end = s0 + where[r.dest_start], s0 + where[max(r.dest_end - 1, r.dest_start)] + 1
-        best = QuoteCheck(quote, False, "not found", r.score, d.name, start, end, d.text[start:end])
-    if best is not None and len(nq) >= MIN_FUZZY_CHARS and best.score >= FUZZY_CUTOFF:
+        start, end = _whole_words(d.text, s0 + where[r.dest_start], s0 + where[max(r.dest_end - 1, r.dest_start)] + 1)
+        best, matched = QuoteCheck(quote, False, "not found", r.score, d.name, start, end, d.text[start:end]), nt[r.dest_start:r.dest_end]
+    if best is not None and len(nq) >= MIN_FUZZY_CHARS and best.score >= FUZZY_CUTOFF and same_facts(nq, matched):
         best.found, best.how = True, "fuzzy"
         return best
     if best is not None and best.score >= CLOSEST_FLOOR:
         return best  # not found; the closest text, for the reader
     return QuoteCheck(quote, False, "not found")
+
+
+def _whole_words(text: str, start: int, end: int) -> tuple[int, int]:
+    """A fuzzy alignment widened to whole words, with a full stop that ends its last one, so the text shown reads."""
+    while start > 0 and text[start - 1].isalnum():
+        start -= 1
+    while end < len(text) and text[end].isalnum():
+        end += 1
+    if end < len(text) and text[end] in ".;:!?,":
+        end += 1
+    return start, end
 
 
 HOW = {"exact": "found exactly", "normalised": "found after normalising quotes, dashes and spaces",

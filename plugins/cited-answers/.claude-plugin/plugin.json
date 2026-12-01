@@ -1,6 +1,6 @@
 {
   "name": "cited-answers",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Answers from your own documents in which every quote is checked in code: search passages, verify quotes (no model), or get a checked answer or \"not covered\".",
   "author": { "name": "Geetam", "url": "https://github.com/gb369rtl" },
   "homepage": "https://github.com/gb369rtl/cited-answers#use-it-with-your-own-ai-tool",
