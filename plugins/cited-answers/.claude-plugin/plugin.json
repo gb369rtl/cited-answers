@@ -1,0 +1,41 @@
+{
+  "name": "cited-answers",
+  "version": "0.2.0",
+  "description": "Answers from your own documents in which every quote is checked in code: search passages, verify quotes (no model), or get a checked answer or \"not covered\".",
+  "author": { "name": "Geetam", "url": "https://github.com/gb369rtl" },
+  "homepage": "https://github.com/gb369rtl/cited-answers#use-it-with-your-own-ai-tool",
+  "repository": "https://github.com/gb369rtl/cited-answers",
+  "keywords": ["rag", "citations", "quotes", "documents", "mcp"],
+  "userConfig": {
+    "documents": {
+      "type": "directory",
+      "title": "Documents folder",
+      "description": "The folder cited-answers reads at start (recursively): Markdown, text, HTML and PDF. Leave empty to add documents during a session.",
+      "required": false
+    },
+    "answerer": {
+      "type": "string",
+      "title": "Model for the ask tool (optional)",
+      "description": "provider:model, such as anthropic:claude-haiku-5-5, billed to your own key. Leave empty: Claude Code answers from search and verify_quotes itself, and ask uses a no-model stand-in.",
+      "required": false
+    },
+    "anthropic_api_key": {
+      "type": "string",
+      "title": "Anthropic API key for the ask tool (optional)",
+      "description": "Only needed when the model above is an anthropic: model. Sent only to Anthropic.",
+      "sensitive": true,
+      "required": false
+    }
+  },
+  "mcpServers": {
+    "cited-answers": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/gb369rtl/cited-answers", "cited-answers-mcp", "--root", "${CLAUDE_PROJECT_DIR}"],
+      "env": {
+        "CITED_ANSWERS_CORPUS": "${user_config.documents}",
+        "CITED_ANSWERS_ANSWERER": "${user_config.answerer}",
+        "ANTHROPIC_API_KEY": "${user_config.anthropic_api_key}"
+      }
+    }
+  }
+}

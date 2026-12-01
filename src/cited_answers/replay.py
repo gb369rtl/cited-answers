@@ -296,9 +296,27 @@ def landing(site: Site, items: list[dict], questions: dict, rows: dict, off: str
             f'says so. With <code>ANTHROPIC_API_KEY</code> set, <code>CITED_ANSWERS_ANSWERER=anthropic:claude-opus-5-5</code> and '
             f'<code>CITED_ANSWERS_JUDGE=anthropic:claude-haiku-5-5</code> answer as recorded here. '
             f'<a href="{e(repo)}#quick-start">Quick start</a></p>'
+            f'{own_tool(repo)}'
             f'<h2 class="near">The documents</h2><ul class="docs">{docs}</ul>'
             f'<p class="hint">The documents and the company in them are invented for this project. '
             f'<a href="{e(repo)}">The repository</a> · <a href="{e(repo)}/blob/main/DESIGN.md">the design</a></p></article>')
+
+
+def own_tool(repo: str) -> str:
+    """The landing page's "Use it with your own AI tool": the plugin, the MCP server for other clients, the command line."""
+    how = f"{repo}#use-it-with-your-own-ai-tool"
+    return (f'<h2 class="near" id="own-tool">Use it with your own AI tool</h2>'
+            f'<p>Run it inside the agent you already use. Your own Claude Code, Codex, Cursor or Gemini CLI writes the answer '
+            f'on your own plan; cited-answers\' MCP tools find every quote in your documents in code, with no model and no '
+            f'key: <code>search</code> for passages, <code>verify_quotes</code> for any quote, including your agent\'s own '
+            f'draft, and <code>ask</code> for a checked answer or "not covered" with a model you choose.</p>'
+            f'<p class="hint">Claude Code, as a plugin with a skill that teaches the loop:</p>'
+            f'<pre><code>/plugin marketplace add gb369rtl/cited-answers\n/plugin install cited-answers@cited-answers</code></pre>'
+            f'<p class="hint">Any MCP client, as a stdio server (no install step; <code>uv</code> fetches it):</p>'
+            f'<pre><code>uvx --from git+{e(repo)} cited-answers-mcp --corpus ~/docs</code></pre>'
+            f'<p class="hint">From a terminal: <code>cited-answers check --corpus ~/docs --quote "..."</code> exits 1 when a '
+            f'quote is not in the documents. <a href="{e(how)}">The snippets for Codex, Cursor, Gemini CLI and Antigravity, '
+            f'and what the server may read</a></p>')
 
 
 SETUP = [("embedder", "Embedder"), ("rerank", "Re-rank"), ("support", "Unsupported")]

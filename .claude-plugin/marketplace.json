@@ -1,0 +1,12 @@
+{
+  "name": "cited-answers",
+  "owner": { "name": "Geetam", "url": "https://github.com/gb369rtl" },
+  "description": "cited-answers: answers from your own documents, every quote checked in code.",
+  "plugins": [
+    {
+      "name": "cited-answers",
+      "source": "./plugins/cited-answers",
+      "description": "Search your documents, verify quotes against them with no model, or get a checked answer or \"not covered\"."
+    }
+  ]
+}
