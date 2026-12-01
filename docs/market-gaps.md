@@ -59,3 +59,29 @@ flagged) and over MCP (`check_draft`), and the Pages site shows a sample memo ch
 **Still open.** No check of quotations against case law or any source outside the user's documents. A cited sentence
 without a quotation is compared by a heuristic only (numbers and most words), not judged by a model. Word drafts arrive
 with Word ingestion (section 6); the order of pieces in an elided quotation is checked, their distance apart is not.
+
+## 3. The quote marked on its page of the original PDF
+
+**The gap.** Citations land on the document, not the line. In November 2026 alone Open WebUI (159,970 stars) had
+reports that citations from one PDF "open the same page" ([#35118](https://github.com/open-webui/open-webui/issues/35118)),
+that the page number "is lost when the tool result is converted into a citation" so the PDF opens at the beginning
+([#35108](https://github.com/open-webui/open-webui/issues/35108)), and that small PDFs lose their page numbers
+([#33810](https://github.com/open-webui/open-webui/issues/33810)). AnythingLLM users ask for a pane where "Clicking a
+citation in chat scrolls or highlights that content" ([#3738](https://github.com/Mintplex-Labs/anything-llm/issues/3738)).
+RAGFlow highlights only the first page of a cross-page table ([#16735](https://github.com/infiniflow/ragflow/issues/16735)),
+Kotaemon's highlight works "less than once in ten times" with a small local model
+([#541](https://github.com/Cinnamon/kotaemon/issues/541)), Glean falls back to document level "when matching is
+uncertain" ([Glean](https://docs.glean.com/user-guide/assistant/glean-chat/glean-chat-citations/deep-linked-citations)),
+and Microsoft 365 Copilot's deep citations reach PDFs only after general availability in February 2027
+([roadmap 523223](https://www.microsoft.com/releasecommunications/api/v1/m365/523223)).
+
+**What cited-answers does now.** Every quote from a PDF, in answers and in draft checks, links to its original page
+drawn in the browser by a vendored PDF.js (6.5.438) with the code-checked quote marked; a quote across two pages shows
+both. The browser places it by the check's own rule (normalised, then ignoring spaces, then by its first and last
+words) and says which, so a placement never depends on the model. The live app keeps no PDF: the page is drawn from the
+visitor's own copy in their tab, re-chosen and hash-checked after a reload, so it costs the server no memory, and the
+Content-Security-Policy still allows only the app's own scripts.
+
+**Still open.** Scanned PDFs (no text layer) are still refused, so there is no highlight on a scan. Placement uses the
+text items' widths, so a mark can be a few characters short on unusual fonts; rotated text is not handled. CJK
+character maps and JPEG 2000 decoders are not vendored.
