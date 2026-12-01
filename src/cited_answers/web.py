@@ -520,9 +520,11 @@ def pdf_view_body(d, start: int, end: int, file_url: str, links: Links = LINKS) 
 
 
 def engines_line(settings) -> str:
-    answerer = "the extractive stand-in (no model)" if settings.answerer == "extractive" else settings.answerer
+    from .mcp_server import described
+
+    answerer = "the extractive stand-in (no model)" if settings.answerer == "extractive" else described(settings.answerer)
     store = "PostgreSQL + pgvector" if settings.store == "postgres" else "in memory"
-    judge = settings.judge or "the heuristic stand-in"
+    judge = described(settings.judge) if settings.judge else "the heuristic stand-in"
     support = "unsupported sentences removed" if settings.support_mode == "drop" else "unsupported sentences flagged"
     return (f"Answers by {answerer} · support checked by {judge}, {support} · search {settings.mode} · "
             f"embeddings {settings.embedder} · re-rank {settings.rerank} · index {store}")

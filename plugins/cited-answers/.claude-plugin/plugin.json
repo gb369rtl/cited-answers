@@ -16,7 +16,7 @@
     "answerer": {
       "type": "string",
       "title": "Model for the ask tool (optional)",
-      "description": "provider:model, such as anthropic:claude-haiku-5-5, billed to your own key. Leave empty: Claude Code answers from search and verify_quotes itself, and ask uses a no-model stand-in.",
+      "description": "provider:model, such as anthropic:claude-haiku-5-5 (billed to your own key) or local:qwen3:8b (a model on your own Ollama, no API cost). Leave empty: Claude Code answers from search and verify_quotes itself, and ask uses a no-model stand-in.",
       "required": false
     },
     "anthropic_api_key": {

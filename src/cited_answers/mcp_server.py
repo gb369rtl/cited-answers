@@ -22,7 +22,9 @@ Environment (all optional; an empty value counts as unset, as a plugin's unanswe
     CITED_ANSWERS_CORPUS     the folder indexed at start (recursively)
     CITED_ANSWERS_ROOTS      more folders add_documents may read, separated by the path separator (: or ;)
     CITED_ANSWERS_EMBEDDER   hashing (default, no model) | local:BAAI/bge-small-en-v1.5 (the local extra) | openai:...
-    CITED_ANSWERS_ANSWERER   provider:model for `ask`, e.g. anthropic:claude-haiku-5-5 (default: the no-model stand-in)
+    CITED_ANSWERS_ANSWERER   provider:model for `ask`, e.g. anthropic:claude-haiku-5-5, or local:qwen3:8b for a model on
+                             your own Ollama, LM Studio, llama.cpp or vLLM server (LOCAL_LLM_BASE_URL; no API cost)
+                             (default: the no-model stand-in)
     CITED_ANSWERS_JUDGE      provider:model that checks each sentence's support (default: the heuristic stand-in)
     ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY   for the provider named above
 """
@@ -223,11 +225,18 @@ def answer_models(settings, error=ValueError, build: bool = True):
 
     def model(spec: str):
         try:
-            provider, _ = parse_spec(spec)
+            provider, name = parse_spec(spec)
         except ValueError as exc:
             raise error(f"{spec}: {exc}") from None
         if not has_credentials(provider):
-            raise error(f"{spec} needs {' or '.join(KEY_VARS[provider])} in this server's environment, and it is not set.")
+            needs = "COMPAT_LLM_BASE_URL" if provider == "compat" else " or ".join(KEY_VARS[provider])
+            raise error(f"{spec} needs {needs} in this server's environment, and it is not set.")
+        if build and provider in ("local", "compat"):  # a server the user runs: say plainly if it is not there
+            from .llm import check_endpoint
+
+            check = check_endpoint(provider, model=name)
+            if not check.ok:
+                raise error(check.message)
         return make_llm(spec) if build else None
 
     if settings.answerer == "extractive":
@@ -235,10 +244,20 @@ def answer_models(settings, error=ValueError, build: bool = True):
 
         llm, answered_by = (extractive_llm() if build else None), STANDIN
     else:
-        llm, answered_by = model(settings.answerer), settings.answerer
+        llm, answered_by = model(settings.answerer), described(settings.answerer)
     judge = model(settings.judge) if settings.judge else None
-    judged_by = settings.judge or "the heuristic stand-in (numbers must match and most words overlap); it flags, never removes"
+    judged_by = (described(settings.judge) if settings.judge else
+                 "the heuristic stand-in (numbers must match and most words overlap); it flags, never removes")
     return llm, judge, answered_by, judged_by
+
+
+def described(spec: str) -> str:
+    """A provider:model spec as a reader should see it: a local model says that it costs nothing."""
+    if spec.startswith("local:"):
+        return f"{spec} (local model, no API cost)"
+    if spec.startswith("compat:"):
+        return f"{spec} (an OpenAI-compatible endpoint you configured)"
+    return spec
 
 
 def provider_error(exc: BaseException) -> str:

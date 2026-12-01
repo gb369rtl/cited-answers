@@ -338,11 +338,13 @@ class Counted:
     def __init__(self, llm):
         self.llm, self.spec, self.model, self.provider = llm, llm.spec, llm.model, llm.provider
         self.cost: float | None = 0.0
+        self.local = llm.provider == "local"  # a local model costs nothing: "local model, no API cost"
 
     def complete(self, **kw):
         r = self.llm.complete(**kw)
         c = r.usage.cost_usd
         self.cost = None if c is None or self.cost is None else self.cost + c
+        self.local = self.local or getattr(r.usage, "billing", "api") == "local"
         return r
 
 
@@ -353,7 +355,7 @@ def question_bound(answerer, judge, passage_chars: float = 1400) -> tuple[float,
     from .llm.prices import price_for
 
     def per_token(llm) -> tuple[float, float, float] | None:
-        if llm is None or llm.provider == "scripted":
+        if llm is None or llm.provider in ("scripted", "local"):  # the stand-in, or a model on the user's own server
             return (0.0, 0.0, 0.0)
         p = price_for(llm.provider, llm.model)
         if not p:

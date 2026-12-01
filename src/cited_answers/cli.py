@@ -248,8 +248,11 @@ def questionnaire_command(args, s: Settings) -> int:
     n = len(q.rows)
     print(f"{n} questions from the column \u201c{q.columns[q.question_col]}\u201d of {args.questions.name}"
           f"{f' ({q.skipped_blank} blank rows skipped)' if q.skipped_blank else ''}, answered by {answered_by}.", flush=True)
-    if bound is None:
-        print("Cost: unknown (a model without a price, such as a local one); the dollar cap cannot apply.")
+    local = all(m is None or m.provider in ("local", "scripted") for m in (llm, judge)) and llm.provider == "local"
+    if local:
+        print("Cost: local model, no API cost; the dollar cap does not apply.", flush=True)
+    elif bound is None:
+        print("Cost: unknown (a model without a price); the dollar cap cannot apply.", flush=True)
     else:
         print(f"Estimated cost: about ${n * bound[0]:.4f}, at most ${n * bound[1]:.4f}. Cap: ${args.cap:.2f}.", flush=True)
     if not args.yes and sys.stdin.isatty() and input("Answer them? [y/N] ").strip().lower() not in ("y", "yes"):
@@ -282,7 +285,7 @@ def questionnaire_command(args, s: Settings) -> int:
     else:
         out.write_bytes(write_xlsx(q, rows, about_sheet(answered_by, judged_by, lib.documents, rows, args.questions.name)))
     sm = summary(rows)
-    cost = f"${sm['cost_usd']:.4f}" if sm["cost_usd"] is not None else "unknown"
+    cost = ("local model, no API cost" if local else f"${sm['cost_usd']:.4f}" if sm["cost_usd"] is not None else "unknown")
     print(f"{sm['answered']} answered, {sm['not_covered']} not covered, {sm['not_answered']} not answered; "
           f"{sm['quotes']} quotes, every one found in its passage; cost {cost}. Written to {out}")
     return 0

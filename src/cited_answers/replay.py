@@ -381,6 +381,8 @@ def own_tool(repo: str) -> str:
             f'<pre><code>/plugin marketplace add gb369rtl/cited-answers\n/plugin install cited-answers@cited-answers</code></pre>'
             f'<p class="hint">Any MCP client, as a stdio server (no install step; <code>uv</code> fetches it):</p>'
             f'<pre><code>uvx --from git+{e(repo)} cited-answers-mcp --corpus ~/docs</code></pre>'
+            f'<p class="hint">With a local model, no API cost: <code>CITED_ANSWERS_ANSWERER=local:qwen3:8b</code> answers through '
+            f'your own Ollama, LM Studio, llama.cpp or vLLM server; the quotes are checked in code all the same.</p>'
             f'<p class="hint">From a terminal: <code>cited-answers check --corpus ~/docs --quote "..."</code> exits 1 when a '
             f'quote is not in the documents. <a href="{e(how)}">The snippets for Codex, Cursor, Gemini CLI and Antigravity, '
             f'and what the server may read</a></p>')
