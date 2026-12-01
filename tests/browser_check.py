@@ -106,6 +106,16 @@ def main() -> int:
                 print(f"[{width}] live check: {pg.locator('ol.checks > li').count()} item(s), "
                       f"{pg.locator('b.stamp.flag').count()} flagged")
                 shot("live-check")
+                # The live questionnaire: the preview and estimate, then the rows, then the downloads (the stand-in).
+                pg.goto("http://127.0.0.1:8063/questionnaire")
+                pg.set_input_files("#qfile", str(ROOT / "replay" / "data" / "sample-questionnaire.csv"))
+                pg.wait_for_function("() => !document.querySelector('#qrun').disabled", timeout=20000)
+                print(f"[{width}] live questionnaire preview: {pg.text_content('#qestimate')[:90]}")
+                pg.click("#qrun")
+                pg.wait_for_selector("p.downloads a", timeout=60000)
+                names = [pg.get_attribute(a, "download") for a in ["p.downloads a:nth-of-type(1)", "p.downloads a:nth-of-type(2)"]]
+                print(f"[{width}] live questionnaire: {pg.text_content('#qprogress p.notice')}; downloads {names}")
+                shot("live-questionnaire")
                 if errors:
                     failures.append(f"[{width}] console errors: {errors}")
                 pg.close()
