@@ -33,3 +33,29 @@ as data, not instructions; tool annotations say which tools are read-only and wh
 **Still open.** No Streamable HTTP endpoint with OAuth for team deployments (stdio only). No MCP App card to show a
 clipping inside the client. The index is in memory and rebuilt at each start (fast with the default no-model search;
 slower with a local embedding model on a large folder).
+
+## 2. Check a draft's quotations against your own documents
+
+**The gap.** In legal work the failure has moved from invented cases to fabricated quotations, including quotations
+from the parties' own record. The [Maryland State Bar Association](https://msba.org/site/content/News-and-Publications/News/General-News/Confronting_the_Hard%20Numbers_Behind_Lawyers_AI_and_Phantom_Precedents.aspx)
+counts 1,240 reported instances in US filings by July 2026, and the database it cites covers "false quotes". In
+*Couvrette v. Wisnovsky* (D. Or., 2025-12-12) three briefs held eight fabricated quotations; they were struck, the claims
+dismissed with prejudice and the lead lawyer fined $15,500 ([WSBA](https://nwsidebar.wsba.org/2026/03/02/parade-of-horribles-federal-court-in-oregon-surveys-sanctions-for-ai-fake-citations/)).
+Outside law, "professionals spend more time verifying AI work than ..." ([HN 47651871](https://news.ycombinator.com/item?id=47651871)),
+and a ChatGPT Projects user found "fabricated citations (!), falsely attributing a specific sentence to my uploaded
+files" ([OpenAI community](https://community.openai.com/t/fabricated-citations-from-project-documents/1260660)). The one
+product that does this deterministically, Clearbrief's Cite Check Report, is a paid Word add-in
+([LawNext](https://www.lawnext.com/2025/12/clearbrief-launches-cite-check-report-to-give-law-firm-partners-an-audit-trail-against-ai-hallucinations.html)).
+I found no open-source equivalent.
+
+**What cited-answers does now.** "Check a draft" finds every quotation (curly or straight quotes, guillemets, block
+quotes; elisions and bracketed alterations allowed, in order) in the user's documents, in code with no model and no
+key, or flags it: not found (with the closest text and the words that differ), close but not verbatim, or found in
+another document or on another page than a `[document, p. N]` citation names. A fuzzy match may not change a number,
+a negation or a modal verb, in drafts and in answers. It runs in the app and the live app (`/check`, no key; visitors
+can upload their own documents without one), on the command line (`cited-answers check DRAFT`, exit 1 when anything is
+flagged) and over MCP (`check_draft`), and the Pages site shows a sample memo checked.
+
+**Still open.** No check of quotations against case law or any source outside the user's documents. A cited sentence
+without a quotation is compared by a heuristic only (numbers and most words), not judged by a model. Word drafts arrive
+with Word ingestion (section 6); the order of pieces in an elided quotation is checked, their distance apart is not.

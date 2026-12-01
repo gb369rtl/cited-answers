@@ -16,6 +16,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
 - An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
+- Check a draft: every quotation in a brief, report or AI answer found word for word in the documents or flagged with the closest text and the words that differ, in code, with no model and no key ([Check a draft](#check-a-draft)).
 - Inside your own AI tool: an MCP server and a Claude Code plugin whose `search` and `verify_quotes` need no model, so Claude Code, Codex, Cursor or Gemini CLI writes the answer on your own plan and cited-answers proves its quotes ([Use it with your own AI tool](#use-it-with-your-own-ai-tool)).
 - A hosted version for strangers (`PUBLIC_MODE=1`): their own documents and their own Anthropic API key, in a session that is deleted after 30 minutes idle, with limits and hardening for a small shared server ([The live app](#the-live-app)).
 
@@ -94,10 +95,27 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each) and PDFs with a text layer (up to 20 MB), indexed at once, that asks for the upload token |
 | `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
+| `/check` | Check a draft: paste it or choose its file (.txt, .md, .html, .pdf); every quotation found or flagged |
+| `POST /api/check` | `{"draft": "..."}` in, the check as JSON out |
 | `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
 | `/healthz` | Document and passage counts, how many are restricted, the engines in use, the support mode, whether uploads are on, the groups header |
 
 <br clear="right">
+
+## Check a draft
+
+Paste a draft (a brief, a report, a memo, an AI's answer) or choose its file, and every quotation in it is looked for in your documents, in code, with no model and no key: found word for word, with its document, section, page and a link to its place, or flagged with the closest text the documents do hold and the words that differ. Courts now sanction fabricated quotations, including ones from a party's own record (eight in *Couvrette v. Wisnovsky*, D. Or. 2025, with a $15,500 fine), and every one of them could have been caught by looking for the words.
+
+- **What counts as a quotation:** text in double or single curly quotes, straight double quotes, guillemets, or a block quote (lines starting with `>`). A quotation inside another is checked as part of it. Phrases of fewer than three words ("fair", a scare quote) are listed as not checked.
+- **Elisions and alterations:** `"The tenant shall ... pay rent"` and `"[t]he tenant"` are cut at the ellipsis and the brackets, and every piece must be in one document, in that order.
+- **Verbatim means verbatim:** normalising curly quotes, dashes, hyphenation and spaces is allowed. A 95% close match is flagged "close, not verbatim", with the differing words; one that changes a number, a negation or a modal verb ("ten" for "five", "must" for "may") is "not found", however similar the rest.
+- **Citations, if you mark them:** a sentence can name its source as `[leave-policy.md]`, `[Leave policy]` (its title) or `[lease.pdf, p. 3]`. Its quotations must then be in that document, and on that page for a PDF; otherwise they are flagged "another document" or "another page". A cited sentence without a quotation is compared with the cited document by the labelled heuristic (its numbers and most of its words must be in one passage), which is not a reading and says so. A marker naming a file that is not among the documents is flagged.
+
+![A draft check: a changed number shown struck through against the document's word, a quotation found in a different document than the one cited, and the quotations found word for word with their places](docs/check.png)
+
+Where it runs: the **Check a draft** page (`/check`) of the app and of the live app, where no key is needed and visitors can upload their own documents to check against; `cited-answers check DRAFT.md --corpus FOLDER [--json]` (exit 1 when anything is flagged, so it can gate a pipeline); and the MCP tool `check_draft`, with the plugin's `/cited-answers:check-draft` skill. The Pages site shows a sample memo checked this way: [check.html](https://gb369rtl.github.io/cited-answers/check.html).
+
+The same quote check guards the answers: a model's quote that changes a number, a negation or a modal verb no longer passes as a fuzzy match.
 
 ## Use it with your own AI tool
 
@@ -290,10 +308,11 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 **What a visitor can do:**
 
 1. Ask the ten sample documents with no key. The no-model stand-in answers, and every answer it gives is stamped "Stand-in" and says it is not a model.
-2. Paste their own Anthropic API key, under the line "Used only for this session, sent only to Anthropic, never stored or logged." It is checked with `GET /v1/models`, which costs nothing, and Anthropic's refusals are shown as a sentence: invalid key, no credit, rate limited, overloaded.
-3. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
-4. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), watch them being read and embedded, and ask about them. Each quote opens its marked place in their document.
-5. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
+2. Check a draft's quotations (`/check`) against the sample documents or their own, with no key: pasted, or a .txt, .md, .html or .pdf file. Nothing is kept; the draft is checked and forgotten.
+3. Paste their own Anthropic API key, under the line "Used only for this session, sent only to Anthropic, never stored or logged." It is checked with `GET /v1/models`, which costs nothing, and Anthropic's refusals are shown as a sentence: invalid key, no credit, rate limited, overloaded.
+4. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
+5. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), with or without a key, watch them being read and embedded, and ask about them (Claude on their key, or the labelled stand-in) or check a draft against them. Each quote opens its marked place in their document.
+6. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
 
 **The visitor's key.** The browser keeps it in `sessionStorage` (this tab only; never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the page's own requests, never in a URL. The server holds it for that request: it builds an Anthropic client for the run with that key and the Anthropic API as its only address, closes it after, and never writes the key to a file, a log, an error or a response. At start it removes its own `ANTHROPIC_*` variables and other provider keys from its environment, so no visitor's request can ever use them, and a log filter strips anything shaped like a key as a last guard. `test_the_key_is_never_written_anywhere` drives a whole session with a fake `sk-ant-test-...` key against a fake Anthropic API ([tests/fake_anthropic.py](tests/fake_anthropic.py)) and finds it in no log, file, response or built page, and in no request to the API except its authorization header.
 
@@ -304,6 +323,7 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | Documents per session | 5 files, 10 MB in all, 250,000 characters of text (about 80 pages); PDFs up to 300 pages |
 | Questions and uploads | 10 an hour from one address; 2 at a time on the server ("Busy: try again in a minute") |
 | A question | 500 characters; its model calls stop after 90 seconds; the visitor's cap, $0.01 to $5.00 |
+| A draft to check | 100,000 characters (about 30 pages), or a file up to 2 MB; one run of the hourly ten |
 | Key checks | 20 an hour from one address |
 | Sessions | end after 30 minutes idle, and everything the visitor gave is deleted then; at most 25 hold documents at once |
 
@@ -358,6 +378,7 @@ The app keeps nothing on disk and needs no volume, so it can be stopped at any m
 |---|---|
 | `/` | The question box, the answer, "Who answers" (the key, the model, the cap and the estimated cost) and "Which documents" (the samples, or the visitor's, and the upload); without JavaScript, `/?q=` gets the stand-in on the sample documents |
 | `/documents`, `/documents/{name}?from=&to=` | The session's documents, and one of them with a quote marked |
+| `/check`, `POST /check` | Check a draft against the session's documents, with no key; a plain form, so it works without JavaScript |
 | `POST /api/key` | Checks the key in `X-Anthropic-Key` with Anthropic's model list |
 | `POST /api/ask` | Answers `{"question", "model", "cap"}`, streaming each step and the spend; with no key, the stand-in |
 | `POST /api/documents` | Reads, checks and embeds the uploaded files, streaming progress |
@@ -373,7 +394,7 @@ The app keeps nothing on disk and needs no volume, so it can be stopped at any m
 4. **Re-rank:** the top 20, by the chosen re-ranker.
 5. **Current versions first:** a passage from an archived, draft or superseded document never ranks above the current passage on the same section. That passage is moved up to just above it, or taken from the replacing document if neither search found it. Among the passages sent, current ones come first. Out-of-date passages are still sent when they are relevant, so a question about the old version can be answered.
 6. **Answer:** the top six go to the answerer, labelled P1 to P6; an out-of-date passage's label says so (`[archived, in effect from 2024-01-01, replaced by leave-policy.md]`), with a note to answer from current passages and to say which version a sentence comes from when it uses an old one. The answer is JSON: `{"answerable": true, "sentences": [{"text", "quote", "passage"}]}`, or `{"answerable": false}`. The prompt treats passages as data; two documents carry injected instructions to test that (a phishing note pasted into the IT standard, and visitor comments on our pages).
-7. **Quote check:** each quote is located in the passage it names. It is tried exactly, then after normalising (Unicode NFKC, curly quotes and dashes, soft hyphens, words broken across lines, spaces), then by a fuzzy alignment at 95% or better for quotes of 25 characters or more. The offsets and the kind of match are kept, and the page shows them. A sentence whose quote is not found is removed; an answer left with no sentences becomes "not covered".
+7. **Quote check:** each quote is located in the passage it names. It is tried exactly, then after normalising (Unicode NFKC, curly quotes and dashes, soft hyphens, words broken across lines, spaces), then by a fuzzy alignment at 95% or better for quotes of 25 characters or more that changes no number, negation or modal verb. The offsets and the kind of match are kept, and the page shows them. A sentence whose quote is not found is removed; an answer left with no sentences becomes "not covered".
 8. **Support check:** a judge model reads each sentence with its quote, the question, and the document and section the quote comes from, and says whether the quote supports everything the sentence states. Restating the quote, naming the subject its heading gives, or applying the quoted rule to facts in the question counts; any added fact does not. A reply the judge cannot finish or that cannot be read is left unjudged and counted apart, never scored as "no". Without a judge, a plain heuristic stands in and is labelled as such: every number must match, and most words must overlap. What happens to a sentence the check rejects is the `support` setting. `drop`, the default with a judge model, removes it and lists it under the answer, as a sentence whose quote was not found is; an answer left with no sentences becomes "not covered". `flag` keeps it with a cross. The heuristic is a stand-in, so by default it only flags. The page header says which mode is in effect.
 9. **Outcomes:** a model's safety refusal, an answer cut off at max_tokens and output that would not parse are each counted on their own, so none can pass for a correct "not covered".
 
@@ -411,7 +432,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 158 tests, about fifteen seconds
+uv run pytest     # 176 tests, about fifteen seconds
 ```
 
 ## Layout
@@ -428,7 +449,8 @@ src/cited_answers/
   gate.py, gate.yaml  the gate and its limits              cli.py      ask, search, check, score, gate, experiments, serve, replay, mcp
   library.py          folders read recursively, inside their roots, for the command line and the MCP server
   verify.py           a quote found anywhere in the documents, or flagged with the closest text
-  mcp_server.py       the MCP server: search, verify_quotes, ask, add_documents, list_documents
+  mcp_server.py       the MCP server: search, verify_quotes, check_draft, ask, add_documents, list_documents
+  draft.py            a draft's quotations and citations, each found or flagged
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
   replay.py           the recorded runs as a static site
   live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
@@ -467,3 +489,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 19. **A static replay of recorded runs.** The design served answers live. The build server is going, and a visitor gives a project a minute or two, so real answers recorded with Claude Opus 5.5 are published as static pages ([The replay pages](#the-replay-pages)), rendered by the same page code from the run's stored rows, with every page saying it is a replay. To make that possible the pages take their links from a small object (the server's routes, or relative file paths) and the fonts are served from the package instead of Google Fonts.
 20. **A live, hosted version for strangers** (`PUBLIC_MODE=1`, [The live app](#the-live-app)). The design served one team's documents to that team. A visitor from the portfolio needs to use the product on their own documents without an account, without the owner's key paying for it, and on a server with 2 GB shared by several apps. So the live app takes the visitor's own Anthropic API key per request and never stores it, keeps each visitor's documents and index in memory in their session only, and caps documents, runs and spend. It uses a real embedding model in the container (bge-small-en-v1.5) with hybrid search and no re-ranker, measured on the question set, rather than the design's cross-encoder, which added about 300 MB of memory in a quick measurement. It reads HTML as well as text and PDFs, since a web page is the document a visitor most often has to hand. The quote check, the support check and the pages are the same code as everywhere else.
 21. **An MCP server, a Claude Code plugin and a command line over any folder.** The design served answers from one web app. People now want checked document answers inside the coding agents they already pay for (the two most-starred bridges drive Google's NotebookLM through a browser), and courts now sanction fabricated quotations, so the quote check is offered on its own: `verify_quotes` and `cited-answers check` find any quote in the documents with no model, for a draft that some other model wrote. The server never uses MCP sampling (deprecated) and needs no key for its two main tools; it reads only document files inside its roots.
+22. **Check a draft, and uploads in the live app without a key.** The design checked quotes only inside its own answers. Fabricated quotations are now sanctioned in court, so any draft can be checked: every quotation found word for word or flagged, with the closest text. Because that needs no model, the live app now reads a visitor's own documents without a key too (the stand-in answers them, labelled, until a key is given); before, an upload needed a key because only Claude answered uploads. The same limits apply (10 runs an hour from one address, 2 at a time, 25 sessions holding documents). The quote check also stopped accepting a fuzzy match that changes a number, a negation or a modal verb, in answers and drafts alike: "up to ten days" is 95% similar to "up to five days" and says something else.
