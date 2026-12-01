@@ -85,3 +85,26 @@ Content-Security-Policy still allows only the app's own scripts.
 **Still open.** Scanned PDFs (no text layer) are still refused, so there is no highlight on a scan. Placement uses the
 text items' widths, so a mark can be a few characters short on unusual fonts; rotated text is not handled. CJK
 character maps and JPEG 2000 decoders are not vendored.
+
+## 4. A questionnaire of questions answered into a spreadsheet, every answer checked
+
+**The gap.** Batch question sets are the clearest money-backed demand for document answering, and only paid tools serve
+it: Hebbia Matrix answers documents-by-questions grids with citations ([Contrary Research](https://research.contrary.com/company/hebbia)),
+ConveyorAI "Answers only from what it finds in your sources, then checks that every claim is backed by a cited source"
+([Conveyor docs](https://docs.conveyor.com/docs/everything-ai)), SecurityPal lists why questionnaire AI goes wrong
+(outdated libraries, misread questions; [SecurityPal](https://www.securitypalhq.com/blog/why-your-ai-questionnaire-tool-gets-answers-wrong)),
+and NotebookLM's Data Tables export comparisons to Sheets ([Glasp](https://glasp.co/articles/notebooklm-2026)). The
+vendors' own rule is "Mark any question without an approved statement as NO SOURCE. RULE: No source, no claim."
+([AirOps](https://www.airops.com/prompts/rfp-ai-search)). I found no open-source tool that does it with checked quotes and
+"not covered" rows.
+
+**What cited-answers does now.** `cited-answers questionnaire FILE` and the `/questionnaire` page (app and live app) read
+a CSV or XLSX, answer each row with the full pipeline, and write the input's columns plus the answer, Covered yes/no,
+each quote with its document, section and page, how it matched, the support verdict, removed sentences and the cost;
+the XLSX adds a sheet of every quote with offsets and one with who answered and each document's SHA-256. The questions
+and an estimate come first; the run stops before a question could pass the cap. Formula injection is blocked in every
+cell, and an uploaded workbook is checked for its unpacked size and parsed with defusedxml.
+
+**Still open.** One question per row: no documents-by-questions grid ("what does each contract say about X") yet,
+though it is the same engine restricted per document. No answer library of approved past answers. The live app answers
+up to 25 rows a run on its small server; the command line has no row limit beyond 500.

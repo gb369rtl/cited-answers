@@ -17,6 +17,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
 - An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
 - Check a draft: every quotation in a brief, report or AI answer found word for word in the documents or flagged with the closest text and the words that differ, in code, with no model and no key ([Check a draft](#check-a-draft)).
+- A questionnaire mode: a CSV or Excel file of questions in, a spreadsheet of checked answers out, with "not covered" rows, every quote's place, an estimate before it starts and a spending cap ([Questionnaire](#questionnaire)).
 - Inside your own AI tool: an MCP server and a Claude Code plugin whose `search` and `verify_quotes` need no model, so Claude Code, Codex, Cursor or Gemini CLI writes the answer on your own plan and cited-answers proves its quotes ([Use it with your own AI tool](#use-it-with-your-own-ai-tool)).
 - A hosted version for strangers (`PUBLIC_MODE=1`): their own documents and their own Anthropic API key, in a session that is deleted after 30 minutes idle, with limits and hardening for a small shared server ([The live app](#the-live-app)).
 
@@ -96,6 +97,7 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
 | `/check` | Check a draft: paste it or choose its file (.txt, .md, .html, .pdf); every quotation found or flagged |
+| `/questionnaire` | A .csv or .xlsx of questions answered into an .xlsx download, under a cap |
 | `POST /api/check` | `{"draft": "..."}` in, the check as JSON out |
 | `/api/ask?q=` | The answer as JSON: outcome, sentences, quotes, how each quote matched, its offsets in the document, the passages sent |
 | `/healthz` | Document and passage counts, how many are restricted, the engines in use, the support mode, whether uploads are on, the groups header |
@@ -116,6 +118,23 @@ Paste a draft (a brief, a report, a memo, an AI's answer) or choose its file, an
 Where it runs: the **Check a draft** page (`/check`) of the app and of the live app, where no key is needed and visitors can upload their own documents to check against; `cited-answers check DRAFT.md --corpus FOLDER [--json]` (exit 1 when anything is flagged, so it can gate a pipeline); and the MCP tool `check_draft`, with the plugin's `/cited-answers:check-draft` skill. The Pages site shows a sample memo checked this way: [check.html](https://gb369rtl.github.io/cited-answers/check.html).
 
 The same quote check guards the answers: a model's quote that changes a number, a negation or a modal verb no longer passes as a fuzzy match.
+
+## Questionnaire
+
+A spreadsheet of questions in, a spreadsheet of checked answers out. Security questionnaires, RFPs and due-diligence lists are answered from a company's own documents, and the paid tools that do it preach "no source, no claim"; here that is enforced in code. Every row goes through the same pipeline as one question: each sentence quotes its passage, the quote is found in code, its support is checked, and a question the documents do not cover is a "not covered" row, never a guess.
+
+- **In:** a `.csv` or `.xlsx` file (its first sheet). The questions are read from the column headed Question (or Questions, Q, Query, Prompt, Requirement), else the first column of text; the other columns are kept as they are.
+- **Out:** your columns, then Answer, Covered (yes/no), Quotes (each “quote” with its document, section and page), Documents, Pages, Match, Support, Removed (sentences the checks took out, and why) and Cost. The `.xlsx` also has a Quotes sheet (one row per sentence, with character offsets) and an About sheet (who answered and checked, when, the totals, each document's SHA-256). A cell that would start with `=`, `+`, `-` or `@` gets an apostrophe in front, so a quote from a document can never run as a formula in your spreadsheet.
+- **Cost before you start, and a cap:** the questions and the estimate are shown before anything is asked, and the run stops before a question that could take it past the cap; the rows not reached say so, and the spreadsheet is still written.
+
+```sh
+uv run cited-answers questionnaire questions.xlsx --corpus ~/policies --answerer anthropic:claude-haiku-5-5 --judge anthropic:claude-haiku-5-5 --cap 1.00
+# 40 questions from the column "Question" ... Estimated cost: about $0.0214, at most $0.1639. Cap: $1.00.
+#   (the estimate for 40 questions over the sample documents, from the price table; not a measured spend)
+# writes "questions - answers.xlsx" beside it (--out answers.csv for CSV)
+```
+
+In the live app (`/questionnaire`), on the visitor's key (or the stand-in, with no key, labelled): up to 25 questions and 1 MB, 3 questionnaires an hour from one address, model calls stopping after 5 minutes, a cap from $0.01 to $5.00 (default $1.00). The spreadsheet is made in memory and handed to the browser as a download; nothing is kept. The app you run yourself has the same page, answered by the model it is configured with. The Pages site shows [eight sample questions](https://gb369rtl.github.io/cited-answers/questionnaire.html) answered by the stand-in, with the `.xlsx` to download.
 
 ## The quote on its PDF page
 
@@ -324,11 +343,12 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 **What a visitor can do:**
 
 1. Ask the ten sample documents with no key. The no-model stand-in answers, and every answer it gives is stamped "Stand-in" and says it is not a model.
-2. Check a draft's quotations (`/check`) against the sample documents or their own, with no key: pasted, or a .txt, .md, .html or .pdf file. Nothing is kept; the draft is checked and forgotten.
-3. Paste their own Anthropic API key, under the line "Used only for this session, sent only to Anthropic, never stored or logged." It is checked with `GET /v1/models`, which costs nothing, and Anthropic's refusals are shown as a sentence: invalid key, no credit, rate limited, overloaded.
-4. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
-5. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), with or without a key, watch them being read and embedded, and ask about them (Claude on their key, or the labelled stand-in) or check a draft against them. Each quote opens its marked place in their document.
-6. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
+2. Answer a questionnaire (`/questionnaire`): a .csv or .xlsx of up to 25 questions, the estimate first, then a spreadsheet of checked answers to download.
+3. Check a draft's quotations (`/check`) against the sample documents or their own, with no key: pasted, or a .txt, .md, .html or .pdf file. Nothing is kept; the draft is checked and forgotten.
+4. Paste their own Anthropic API key, under the line "Used only for this session, sent only to Anthropic, never stored or logged." It is checked with `GET /v1/models`, which costs nothing, and Anthropic's refusals are shown as a sentence: invalid key, no credit, rate limited, overloaded.
+5. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
+6. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), with or without a key, watch them being read and embedded, and ask about them (Claude on their key, or the labelled stand-in) or check a draft against them. Each quote opens its marked place in their document.
+7. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
 
 **The visitor's key.** The browser keeps it in `sessionStorage` (this tab only; never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the page's own requests, never in a URL. The server holds it for that request: it builds an Anthropic client for the run with that key and the Anthropic API as its only address, closes it after, and never writes the key to a file, a log, an error or a response. At start it removes its own `ANTHROPIC_*` variables and other provider keys from its environment, so no visitor's request can ever use them, and a log filter strips anything shaped like a key as a last guard. `test_the_key_is_never_written_anywhere` drives a whole session with a fake `sk-ant-test-...` key against a fake Anthropic API ([tests/fake_anthropic.py](tests/fake_anthropic.py)) and finds it in no log, file, response or built page, and in no request to the API except its authorization header.
 
@@ -340,6 +360,7 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | Questions and uploads | 10 an hour from one address; 2 at a time on the server ("Busy: try again in a minute") |
 | A question | 500 characters; its model calls stop after 90 seconds; the visitor's cap, $0.01 to $5.00 |
 | A draft to check | 100,000 characters (about 30 pages), or a file up to 2 MB; one run of the hourly ten |
+| A questionnaire | 25 questions, a file up to 1 MB; 3 an hour from one address, each one run of the ten; its model calls stop after 5 minutes; the visitor's cap for the whole run, $0.01 to $5.00 (default $1.00) |
 | Key checks | 20 an hour from one address |
 | Sessions | end after 30 minutes idle, and everything the visitor gave is deleted then; at most 25 hold documents at once |
 
@@ -364,6 +385,9 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | 2026-12-01, with draft checks and PDF pages ([`tests/measure_live_memory.py`](tests/measure_live_memory.py)): idle after start | 261 MiB |
 | 2026-12-01, peak in one session: five files at the limits (two PDFs full of images, Markdown, HTML and text; 7.1 MB, about 247,000 characters) uploaded with no key and embedded, a question, and a 30,000-character draft checked (`docker stats` as it streams) | 468 MiB |
 | 2026-12-01, the same as the kernel counts it (`memory.peak`) | 492 MB |
+| 2026-12-01, the same session plus a 25-question questionnaire answered by the stand-in, on a fresh container: idle, peak (`docker stats`), `memory.peak` | 261 MiB, 413 MiB, 463 MB |
+
+Two runs of the same session peaked 55 MiB apart (`docker stats` samples about twice a second, and the uploads' parsing and embedding dominate), so read the higher, 468 MiB, as the peak: under the 600 MB target with about 130 MB to spare.
 | Cold start, `docker start` to `/healthz` 200, with no network (three starts) | 4.8 to 7.7 s |
 | Image | 810 MB on disk, 212 MB compressed |
 | On arm64: GitHub's `ubuntu-24.04-arm` runner, the CI job of 2026-11-30, `docker run` with no network to `/healthz` 200 | 3 s |
@@ -398,6 +422,7 @@ The app keeps nothing on disk and needs no volume, so it can be stopped at any m
 | `/` | The question box, the answer, "Who answers" (the key, the model, the cap and the estimated cost) and "Which documents" (the samples, or the visitor's, and the upload); without JavaScript, `/?q=` gets the stand-in on the sample documents |
 | `/documents`, `/documents/{name}?from=&to=` | The session's documents, and one of them with a quote marked |
 | `/check`, `POST /check` | Check a draft against the session's documents, with no key; a plain form, so it works without JavaScript |
+| `/questionnaire`, `POST /api/questionnaire/preview`, `POST /api/questionnaire` | A questions file: its questions and estimate first, then the rows as they are answered, streamed, then the .xlsx and .csv in the last event |
 | `POST /api/key` | Checks the key in `X-Anthropic-Key` with Anthropic's model list |
 | `POST /api/ask` | Answers `{"question", "model", "cap"}`, streaming each step and the spend; with no key, the stand-in |
 | `POST /api/documents` | Reads, checks and embeds the uploaded files, streaming progress |
@@ -451,7 +476,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 183 tests, about fifteen seconds
+uv run pytest     # 194 tests, about fifteen seconds
 python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
@@ -471,6 +496,7 @@ src/cited_answers/
   verify.py           a quote found anywhere in the documents, or flagged with the closest text
   mcp_server.py       the MCP server: search, verify_quotes, check_draft, ask, add_documents, list_documents
   draft.py            a draft's quotations and citations, each found or flagged
+  questionnaire.py    a spreadsheet of questions read, answered row by row under a cap, written back
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
   replay.py           the recorded runs as a static site
   live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
@@ -512,3 +538,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 21. **An MCP server, a Claude Code plugin and a command line over any folder.** The design served answers from one web app. People now want checked document answers inside the coding agents they already pay for (the two most-starred bridges drive Google's NotebookLM through a browser), and courts now sanction fabricated quotations, so the quote check is offered on its own: `verify_quotes` and `cited-answers check` find any quote in the documents with no model, for a draft that some other model wrote. The server never uses MCP sampling (deprecated) and needs no key for its two main tools; it reads only document files inside its roots.
 22. **Check a draft, and uploads in the live app without a key.** The design checked quotes only inside its own answers. Fabricated quotations are now sanctioned in court, so any draft can be checked: every quotation found word for word or flagged, with the closest text. Because that needs no model, the live app now reads a visitor's own documents without a key too (the stand-in answers them, labelled, until a key is given); before, an upload needed a key because only Claude answered uploads. The same limits apply (10 runs an hour from one address, 2 at a time, 25 sessions holding documents). The quote check also stopped accepting a fuzzy match that changes a number, a negation or a modal verb, in answers and drafts alike: "up to ten days" is 95% similar to "up to five days" and says something else.
 23. **The original PDF page, drawn in the browser.** The design linked a quote to its place in the extracted text. Users of other tools complain that citations open the whole document, or page 1, or the wrong page for tables that run across pages, so a quote from a PDF is also shown on its page of the original, drawn client-side by a vendored PDF.js, so the server keeps no PDF and loads nothing from another site.
+24. **A questionnaire mode.** The design answered one question at a time. Batch question sets (security questionnaires, RFPs, due diligence) are the clearest paid demand for document answering, served only by paid tools, so a spreadsheet of questions can be answered in one run, with the same checks per row, "not covered" rows, an estimate first and a cap. openpyxl (with defusedxml) reads and writes the spreadsheets; an uploaded workbook's unpacked size is checked first and its formulas are read as saved values, never run.
