@@ -144,3 +144,21 @@ a.door.live { background: var(--spot); border-color: var(--spot); color: var(--g
 a.door.pending { background: var(--band); border-color: var(--rule-light); color: var(--ink-2); font-weight: 500; }
 a.door:hover { text-decoration: underline; }
 a.door.live:focus-visible { outline-color: var(--ink); }
+
+/* Check a draft: every quotation with where it is, or the closest text and the words that differ. */
+form.draftcheck { max-width: 40rem; margin: 24px auto 8px; padding: 0 16px; display: grid; gap: 6px; }
+form.draftcheck label { font: 600 13px var(--agate); color: var(--ink-2); }
+form.draftcheck textarea { width: 100%; min-height: 12rem; resize: vertical; font: 400 16px/24px var(--franklin); padding: 8px 10px; border: 1px solid var(--ink); border-radius: 0; }
+form.draftcheck input[type=file] { font: 14px var(--franklin); }
+form.draftcheck input[type=file]::file-selector-button { font: 600 14px var(--franklin); padding: 6px 12px; margin-right: 10px; background: var(--ground); color: var(--ink); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; }
+form.draftcheck button { justify-self: start; font: 700 15px var(--franklin); padding: 8px 18px; background: var(--ink); color: var(--ground); border: 0; border-radius: 0; cursor: pointer; }
+form.draftcheck textarea:disabled, form.draftcheck button:disabled, form.draftcheck input:disabled { background: var(--band); color: var(--ink-2); border-color: var(--rule-light); cursor: not-allowed; }
+ol.checks { list-style: none; padding: 0; margin: 0 0 16px; }
+ol.checks > li { border-top: 1px solid var(--rule-light); padding: 12px 0 4px; }
+.checks .ctx { margin: 0 0 6px; color: var(--ink-2); font-size: 15px; line-height: 23px; overflow-wrap: anywhere; }
+.checks .ctx mark { background: var(--spot-tint); color: var(--ink); }
+.checks .line { font: 600 12px var(--agate); margin-right: 8px; color: var(--ink-2); }
+.checks .verdict { margin: 0 0 8px; }
+b.stamp.flag { background: var(--spot); }
+.diff del { color: var(--worse); text-decoration-thickness: 2px; }
+.diff ins { text-decoration: none; border-bottom: 2px solid var(--better); font-style: normal; }

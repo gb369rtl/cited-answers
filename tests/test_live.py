@@ -86,7 +86,7 @@ def test_the_page_asks_for_the_key_as_the_brief_says_and_is_labelled_live(fake, 
     assert "Claude Haiku 5.5 (default)" in page and "Claude Sonnet 5.5" in page and "Claude Opus 5.5" in page
     assert 'id="cap"' in page and 'value="0.50"' in page and "Estimated cost with your key: about $" in page
     assert "Up to 5 files and 10 MB in all" in page and "10 questions or uploads an hour" in page and "30 minutes idle" in page
-    assert "No key: the no-model stand-in answers, on the sample documents only." in page
+    assert "No key: the no-model stand-in answers." in page
     cookie = r.headers["set-cookie"]
     assert "HttpOnly" in cookie and "SameSite=strict" in cookie.replace("Strict", "strict")
 
@@ -143,10 +143,19 @@ def test_a_stand_in_session_end_to_end(fake, tmp_path):
     assert "Stand-in" in page and "14 characters" in page
 
 
-def test_without_a_key_own_documents_are_not_offered(fake, tmp_path):
+def test_without_a_key_own_documents_are_read_and_the_stand_in_answers_them_labelled(fake, tmp_path):
+    """Checking a draft needs no key, so a visitor may bring documents without one; the stand-in then answers them,
+    stamped as the stand-in, and nothing is sent to Anthropic."""
     c = make(fake, tmp_path)
+    before = len(fake.requests)
     r = c.post("/api/documents", files=[("files", ("a.md", DOC, "text/markdown"))], headers=SCRIPT)
-    assert r.status_code == 400 and "needs your Anthropic API key" in r.json()["error"]
+    done = events(r)[-1]
+    assert done["done"] and done["added"] == ["a.md"]
+    evs = ask(c, "What colour lanyard do visitors wear?", documents="own")
+    assert evs[-1]["standin"] and "vermilion" in evs[-1]["html"] and '<b class="stamp">Stand-in</b>' in evs[-1]["html"]
+    assert len(fake.requests) == before
+    r = c.post("/api/documents", files=[("files", ("b.md", DOC, "text/markdown"))], headers=keyed("sk-ant-invalid-0123456789"))
+    assert "error" in events(r)[-1]  # a key given with an upload must still be one Anthropic accepts
 
 
 # ---- the visitor's key ----

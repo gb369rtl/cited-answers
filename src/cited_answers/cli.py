@@ -3,6 +3,7 @@
     cited-answers ask "How long must passwords be?" [--corpus FOLDER] [--json]
     cited-answers search "passwords" [--corpus FOLDER] [--limit 6] [--json]     passages, no model
     cited-answers check --quote "..." [--quote "..."] [--corpus FOLDER] [--json]  quotes found in the documents, no model
+    cited-answers check DRAFT.md [--corpus FOLDER] [--json]   every quotation in a draft found or flagged, no model
     cited-answers mcp [--corpus FOLDER]     the MCP server over stdio (also the cited-answers-mcp command)
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
@@ -176,9 +177,11 @@ def library_command(args, s: Settings) -> int:
             page = f", page {p['page']}" if p.get("page") else ""
             print(f"{p['passage_id']}  {p['section']}{page}\n    {p['text'][:300]}{'…' if len(p['text']) > 300 else ''}")
         return 0
+    if args.command == "check" and args.draft:
+        return check_draft_command(args, lib, emit)
     if args.command == "check":
         if not args.quote:
-            print("Give one or more --quote to look for.", file=sys.stderr)
+            print("Give a draft to check, or one or more --quote to look for.", file=sys.stderr)
             return 2
         checked = [lib.check(q) for q in args.quote]
         found = sum(c["found"] for c in checked)
@@ -210,6 +213,44 @@ def library_command(args, s: Settings) -> int:
         for sent in removed:
             print(f"Removed ({why}): {sent.text}")
     return 0
+
+
+def check_draft_command(args, lib, emit) -> int:
+    """cited-answers check DRAFT: every quotation found or flagged. Exit 1 if anything is flagged, 2 if it cannot be read."""
+    from .draft import check_draft, draft_text, word_diff
+
+    try:
+        text = sys.stdin.read() if args.draft == "-" else draft_text(args.draft, Path(args.draft).read_bytes())
+    except (OSError, ValueError) as exc:
+        print(f"Could not read the draft: {exc}", file=sys.stderr)
+        return 2
+    report = check_draft(text, lib)
+    data = report.as_dict()
+    if emit:
+        emit(data)
+        return 1 if report.flagged else 0
+    sm = data["summary"]
+    print(f"{sm['quotations']} quotations and {sm['cited_sentences']} cited sentences checked against "
+          f"{data['documents_checked']} documents, in code (no model): {sm['found']} found word for word, "
+          f"{sm['flagged']} flagged, {sm['skipped_short']} short phrases not checked.")
+
+    def place(c: dict) -> str:
+        page = f", page {c['page']}" if c.get("page") else ""
+        return f"{c.get('title') or c.get('document')} › {(c.get('section') or '').split(' > ', 1)[-1]}{page}"
+
+    for heading, items in (("FLAGGED", [i for i in data["items"] if i["flagged"]]), ("FOUND", [i for i in data["items"] if not i["flagged"]])):
+        if items:
+            print(f"\n{heading}")
+        for i in items:
+            print(f"line {i['line']:<4} {i['status'].replace('_', ' ')}: “{i['text'][:160]}”\n           {i['verdict']}")
+            c = i.get("check") or {}
+            if c.get("found") and c.get("document"):
+                print(f"           {place(c)}")
+            elif c.get("closest"):
+                diff = " ".join(w if k == "same" else f"[-{w}-]" if k == "draft" else f"{{+{w}+}}"
+                                for k, w in word_diff(c.get("quote") or i["text"], c["closest"]["text"]))
+                print(f"           closest ({c['similarity']:.0f}%), {place(c['closest'])}:\n           {diff}")
+    return 1 if report.flagged else 0
 
 
 EXPERIMENTS = [
@@ -281,7 +322,9 @@ def main(argv: list[str] | None = None) -> int:
     se.add_argument("--limit", type=int, default=6)
     corpus_arg(se)
     settings_args(se)
-    ck = sub.add_parser("check", help="find quotes in the documents, or flag them with the closest text; no model")
+    ck = sub.add_parser("check", help="check every quotation in a draft, or given quotes, against the documents; no model")
+    ck.add_argument("draft", nargs="?", help="a draft (.txt, .md, .html or .pdf; - for standard input): every quotation in "
+                                             "it is looked for, and [document, p. N] citations are checked")
     ck.add_argument("--quote", action="append", default=[], help="a quote to look for (repeatable)")
     corpus_arg(ck)
     settings_args(ck)
