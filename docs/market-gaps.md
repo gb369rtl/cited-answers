@@ -108,3 +108,22 @@ cell, and an uploaded workbook is checked for its unpacked size and parsed with 
 **Still open.** One question per row: no documents-by-questions grid ("what does each contract say about X") yet,
 though it is the same engine restricted per document. No answer library of approved past answers. The live app answers
 up to 25 rows a run on its small server; the command line has no row limit beyond 500.
+
+## 5. A receipt of an answer that anyone can re-check against the documents
+
+**The gap.** Law firms buy an audit trail that proves review happened: Clearbrief's Cite Check Report gives partners "an
+audit trail" against AI hallucinations ([LawNext](https://www.lawnext.com/2025/12/clearbrief-launches-cite-check-report-to-give-law-firm-partners-an-audit-trail-against-ai-hallucinations.html)).
+NotebookLM has no export, so a third party built one ([HN 46406002](https://news.ycombinator.com/item?id=46406002));
+AnythingLLM added chat export to PDF only in June 2026 ([PR #5800](https://github.com/Mintplex-Labs/anything-llm/pull/5800)).
+Courts stress that "judicial patience for unverified citations has evaporated" ([MSBA](https://msba.org/site/content/News-and-Publications/News/General-News/Confronting_the_Hard%20Numbers_Behind_Lawyers_AI_and_Phantom_Precedents.aspx)).
+An export is not a check: I found no tool whose saved answer a third party can re-verify against the documents.
+
+**What cited-answers does now.** Every answer and draft check can be downloaded as a receipt (JSON, or a readable page
+holding the same JSON): each quote with its document, section, page, offsets and the words there, each document's
+SHA-256 (file and extracted text) and extractor, who answered and who judged support. `cited-answers verify RECEIPT
+--docs FOLDER` finds every quote again: at its place, moved (verified, with changes) or not found (failed, exit 1),
+finding a renamed document by its hash. In the live app the receipt is how an answer outlives its 30-minute session.
+
+**Still open.** A receipt is not signed: its own SHA-256 shows an edit, not who made it (signing would need a key the
+user holds). Support verdicts cannot be re-checked without the same judge model. No receipt for a whole questionnaire
+yet (its About sheet carries the documents' SHA-256, and each row's quotes carry offsets).

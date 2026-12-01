@@ -5,6 +5,7 @@
     cited-answers check --quote "..." [--quote "..."] [--corpus FOLDER] [--json]  quotes found in the documents, no model
     cited-answers check DRAFT.md [--corpus FOLDER] [--json]   every quotation in a draft found or flagged, no model
     cited-answers questionnaire QUESTIONS.xlsx [--corpus FOLDER] [--out ANSWERS.xlsx] [--cap 1.00]
+    cited-answers verify RECEIPT.json --docs FOLDER     re-check an answer's or a check's receipt against the documents
     cited-answers mcp [--corpus FOLDER]     the MCP server over stdio (also the cited-answers-mcp command)
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
@@ -202,6 +203,10 @@ def library_command(args, s: Settings) -> int:
         print(exc, file=sys.stderr)
         return 2
     r = lib.answer(args.question, llm, judge, s.support_mode, viewer=Viewer(parse_groups([args.groups])))
+    if args.receipt:
+        from .receipt import answer_receipt
+
+        write_receipt(args.receipt, answer_receipt(r, lib.store, lib.documents, answered_by, judged_by))
     if emit:
         emit(lib.reply_json(r, answered_by, judged_by))
         return 0
@@ -283,6 +288,41 @@ def questionnaire_command(args, s: Settings) -> int:
     return 0
 
 
+def write_receipt(path: Path, r: dict) -> None:
+    from .receipt import receipt_html
+
+    text = receipt_html(r) if path.suffix.lower() in (".html", ".htm") else json.dumps(r, ensure_ascii=False, indent=1)
+    path.write_text(text, encoding="utf-8")
+    print(f"Receipt written to {path}; re-check it with: cited-answers verify {path} --docs FOLDER", file=sys.stderr)
+
+
+def verify_command(args) -> int:
+    """cited-answers verify RECEIPT --docs FOLDER: 0 verified (or verified with changes), 1 failed, 2 unreadable."""
+    from .receipt import load_receipt, verify_receipt
+
+    try:
+        r = load_receipt(args.receipt)
+    except (OSError, ValueError) as exc:
+        print(f"Could not read the receipt: {exc}", file=sys.stderr)
+        return 2
+    if not args.docs.is_dir():
+        print(f"No folder at {args.docs}", file=sys.stderr)
+        return 2
+    out = verify_receipt(r, args.docs)
+    if args.json:
+        print(json.dumps(out, indent=1, ensure_ascii=False))
+    else:
+        what = r.get("question") or f"a draft check of {r.get('draft_characters', '?')} characters"
+        print(f"{out['verdict'].upper()}: {what} (receipt made {r['made_at']}"
+              f"{'' if out['receipt_intact'] else '; the receipt was edited after it was made'})")
+        for d in out["documents"]:
+            print(f"  {d['document']}: {d['verdict']}")
+        for q in out["quotes"]:
+            print(f"  “{q['quote'][:90]}”: {q['verdict']}")
+        print(f"  Not re-checked: {out['not_rechecked']}")
+    return 1 if out["verdict"] == "failed" else 0
+
+
 def check_draft_command(args, lib, emit) -> int:
     """cited-answers check DRAFT: every quotation found or flagged. Exit 1 if anything is flagged, 2 if it cannot be read."""
     from .draft import check_draft, draft_text, word_diff
@@ -294,6 +334,10 @@ def check_draft_command(args, lib, emit) -> int:
         return 2
     report = check_draft(text, lib)
     data = report.as_dict()
+    if args.receipt:
+        from .receipt import draft_receipt
+
+        write_receipt(args.receipt, draft_receipt(text, data, lib.documents))
     if emit:
         emit(data)
         return 1 if report.flagged else 0
@@ -383,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("question")
     a.add_argument("--groups", default="", help="answer as a user in these groups (comma-separated); default: no groups, "
                                                 "so only documents open to everyone are searched")
+    a.add_argument("--receipt", type=Path, help="also write a receipt of the answer (.json, or .html for a page holding it)")
     corpus_arg(a)
     settings_args(a)
     se = sub.add_parser("search", help="the passages a question finds, with their places; no model")
@@ -394,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
     ck.add_argument("draft", nargs="?", help="a draft (.txt, .md, .html or .pdf; - for standard input): every quotation in "
                                              "it is looked for, and [document, p. N] citations are checked")
     ck.add_argument("--quote", action="append", default=[], help="a quote to look for (repeatable)")
+    ck.add_argument("--receipt", type=Path, help="with a draft: also write a receipt of the check (.json or .html)")
     corpus_arg(ck)
     settings_args(ck)
     qn = sub.add_parser("questionnaire", help="a CSV or XLSX of questions in, a spreadsheet of checked answers out")
@@ -406,6 +452,10 @@ def main(argv: list[str] | None = None) -> int:
     qn.add_argument("--yes", action="store_true", help="answer without asking after showing the estimate")
     corpus_arg(qn)
     settings_args(qn)
+    vf = sub.add_parser("verify", help="re-check a receipt's quotes against a folder of the documents")
+    vf.add_argument("receipt", type=Path, help="the receipt: .json, or the .html page holding it")
+    vf.add_argument("--docs", type=Path, required=True, help="the folder holding the documents (read recursively)")
+    vf.add_argument("--json", action="store_true")
     mc = sub.add_parser("mcp", help="the MCP server over stdio, for Claude Code, Codex, Cursor and other MCP clients")
     mc.add_argument("--corpus", type=Path, default=None, help="the folder to index at start (or CITED_ANSWERS_CORPUS)")
     mc.add_argument("--root", type=Path, action="append", default=[], help="another folder add_documents may read")
@@ -464,6 +514,8 @@ def main(argv: list[str] | None = None) -> int:
         return library_command(args, s)
     if args.command == "questionnaire":
         return questionnaire_command(args, s)
+    if args.command == "verify":
+        return verify_command(args)
     elif args.command == "score":
         result = run_set(s, use_cache=not args.no_cache)
         args.out.parent.mkdir(parents=True, exist_ok=True)

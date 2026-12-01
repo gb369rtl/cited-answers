@@ -110,6 +110,18 @@ class Document:
     meta: DocMeta = field(default_factory=DocMeta)
     body_start: int = 0  # where the text after any front matter begins
     pages: list[tuple[int, int, int]] = field(default_factory=list)  # for a PDF: (page number, start, end) of each page with text
+    file_sha256: str = ""  # the SHA-256 of the file's bytes, as received (a receipt names a document by it)
+    extracted_with: str = ""  # how its text was taken from the file; offsets are offsets in that text
+
+    def __post_init__(self) -> None:
+        if not self.file_sha256:  # a document made from text: the text, as UTF-8, is the file
+            self.file_sha256 = hashlib.sha256(self.text.encode("utf-8")).hexdigest()
+        if not self.extracted_with:
+            self.extracted_with = "pypdf" if self.pages else "UTF-8 text"
+
+    @property
+    def text_sha256(self) -> str:
+        return hashlib.sha256(self.text.encode("utf-8")).hexdigest()
 
     def page_at(self, offset: int) -> int | None:
         """The PDF page an offset in the text falls on; None for a text document."""
@@ -184,6 +196,13 @@ def pdf_text(data: bytes, max_pages: int | None = None, max_chars: int | None = 
     return "".join(parts), pages, title
 
 
+def pdf_extractor() -> str:
+    """How a PDF's text is taken, with the version: a receipt records it, since offsets depend on it."""
+    from importlib.metadata import version
+
+    return f"pypdf {version('pypdf')}"
+
+
 def read_pdf(path: Path) -> Document:
     data = path.read_bytes()
     text, pages, title = pdf_text(data)
@@ -199,7 +218,8 @@ def read_pdf(path: Path) -> Document:
         if not isinstance(loaded, dict):
             raise ValueError(f"its {side.name} is not a list of key: value lines")
         meta = parse_meta(loaded)
-    return Document(path.name, title or path.stem, text, digest.hexdigest()[:16], meta, 0, pages)
+    return Document(path.name, title or path.stem, text, digest.hexdigest()[:16], meta, 0, pages, hashlib.sha256(data).hexdigest(),
+                    pdf_extractor())
 
 
 def text_document(name: str, text: str) -> Document:
@@ -217,7 +237,8 @@ def text_document(name: str, text: str) -> Document:
 def pdf_document(name: str, data: bytes, text: str, pages: list[tuple[int, int, int]], title: str | None,
                  meta: DocMeta | None = None) -> Document:
     """A PDF's extracted text as a document, hashed on the file's bytes."""
-    return Document(name, title or Path(name).stem, text, hashlib.sha256(data).hexdigest()[:16], meta or DocMeta(), 0, pages)
+    return Document(name, title or Path(name).stem, text, hashlib.sha256(data).hexdigest()[:16], meta or DocMeta(), 0, pages,
+                    hashlib.sha256(data).hexdigest(), pdf_extractor())
 
 
 BLOCKS = {"address", "article", "aside", "blockquote", "dd", "details", "div", "dl", "dt", "figcaption", "figure", "footer",
@@ -295,7 +316,8 @@ def html_document(name: str, markup: str) -> Document:
     text, title = html_text(markup)
     if not text.strip():
         raise ValueError("has no text to index")
-    return Document(name, title or Path(name).stem, text, hashlib.sha256(markup.encode()).hexdigest()[:16])
+    return Document(name, title or Path(name).stem, text, hashlib.sha256(markup.encode()).hexdigest()[:16],
+                    file_sha256=hashlib.sha256(markup.encode("utf-8")).hexdigest(), extracted_with="HTML text (html.parser)")
 
 
 def read_document(path: Path, name: str | None = None) -> Document:
@@ -307,10 +329,13 @@ def read_document(path: Path, name: str | None = None) -> Document:
             doc = read_pdf(path)
             doc.name = name
             return doc
-        text = path.read_text(encoding="utf-8")
+        data = path.read_bytes()
+        text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")  # as read_text's universal newlines
     except (UnicodeDecodeError, OSError) as exc:
         raise ValueError(f"could not be read: {exc}") from None
-    return html_document(name, text) if ext in HTML_TYPES else text_document(name, text)
+    doc = html_document(name, text) if ext in HTML_TYPES else text_document(name, text)
+    doc.file_sha256 = hashlib.sha256(data).hexdigest()
+    return doc
 
 
 def read_documents(folder: str | Path) -> tuple[list[Document], list[tuple[str, str]]]:

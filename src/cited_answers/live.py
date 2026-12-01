@@ -22,6 +22,7 @@ The rules it keeps (LIVE_BRIEF):
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -50,6 +51,7 @@ from .ingest import HTML_TYPES, Document, html_document, pdf_document, split, te
 from .llm import Usage
 from .llm.prices import price_for
 from .pdfwork import PdfLimits, read_isolated
+from .receipt import answer_receipt
 from .search import SearchSettings
 from .store import MemoryStore
 from .web import (EXAMPLES, LINKS, STATIC, Links, answer_page, ask_form, document_body, documents_table, draft_form,
@@ -496,6 +498,7 @@ def read_upload(name: str, data: bytes, limits: Limits = LIMITS, chars_left: int
         except UnicodeDecodeError:
             raise ValueError("is not UTF-8 text") from None
         doc = html_document(name, text) if ext in HTML_TYPES else text_document(name, text)
+        doc.file_sha256 = hashlib.sha256(data).hexdigest()
     if len(doc.text) > chars_left:
         raise ValueError(f"holds {len(doc.text):,} characters of text; {chars_left:,} more fit in this session")
     if doc.meta.access is not None:  # a session's documents are its visitor's alone, so an access list does not apply
@@ -634,6 +637,10 @@ def home_body(own: Own | None, lim: Limits, ended: bool, passage_chars: float, l
 def labelled(answer_html: str, label: str) -> str:
     """The answer page with who answered written under its question."""
     return answer_html.replace("</h1>", "</h1>" + label, 1)
+
+
+STANDIN_BY = "the no-model stand-in (it copies the passage sentence that best covers the question)"
+HEURISTIC_BY = "the heuristic stand-in (numbers must match and most words overlap); it flags, never removes"
 
 
 def standin_label() -> str:
@@ -834,7 +841,8 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
     def answer_with_standin(q: str, st, docs: dict):
         reply = ask(q, st, embedder, reranker, extractive_llm(), search_settings, judge=None, on_unsupported="flag")
-        return labelled(answer_page(q, reply, st, docs, LIVE_LINKS), standin_label())
+        return labelled(answer_page(q, reply, st, docs, LIVE_LINKS, receipt=answer_receipt(reply, st, docs, STANDIN_BY, HEURISTIC_BY)),
+                        standin_label())
 
     # -- pages --
 
@@ -899,6 +907,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
         from .draft import check_draft, draft_text
         from .library import Library
+        from .receipt import draft_receipt
 
         s, ended, new = session_of(request)
         text, error = "", ""
@@ -937,7 +946,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             with s.lock:
                 st, docs, _ = current(s)
                 report = check_draft(text, Library.over(st, docs)).as_dict()
-                return draft_report_html(report, docs, LIVE_LINKS), report
+                return draft_report_html(report, docs, LIVE_LINKS, receipt=draft_receipt(text, report, docs)), report
 
         try:
             html_report, _ = await run_in_threadpool(run)
@@ -1180,8 +1189,9 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                     emit({"stage": "No key: the no-model stand-in answers."})
                     reply = ask(q, st, embedder, reranker, extractive_llm(), search_settings, judge=None, on_unsupported="flag",
                                 progress=progress)
-                    return {"html": labelled(answer_page(q, reply, st, docs, LIVE_LINKS), standin_label()), "standin": True,
-                            "left": left}
+                    r = answer_receipt(reply, st, docs, STANDIN_BY, HEURISTIC_BY)
+                    return {"html": labelled(answer_page(q, reply, st, docs, LIVE_LINKS, receipt=r), standin_label()),
+                            "standin": True, "left": left}
                 emit({"stage": "Checking your key with Anthropic (this costs nothing)…"})
                 client = anthropic_client(key, url)
                 try:
@@ -1201,7 +1211,8 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 finally:
                     client.close()
                     del client
-                return {"html": labelled(answer_page(q, reply, st, docs, LIVE_LINKS), model_label(model, meter.usage)),
+                r = answer_receipt(reply, st, docs, f"{MODELS[model]} ({model})", f"{MODELS[JUDGE_MODEL]} ({JUDGE_MODEL})")
+                return {"html": labelled(answer_page(q, reply, st, docs, LIVE_LINKS, receipt=r), model_label(model, meter.usage)),
                         "spend": spend(meter.usage),
                         "session_spend": spend(s.spent), "left": left}
 
