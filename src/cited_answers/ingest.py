@@ -298,27 +298,29 @@ def html_document(name: str, markup: str) -> Document:
     return Document(name, title or Path(name).stem, text, hashlib.sha256(markup.encode()).hexdigest()[:16])
 
 
+def read_document(path: Path, name: str | None = None) -> Document:
+    """One file as a document, named `name` (default: the file's name). Raises ValueError with the reason it cannot be used."""
+    name = name or path.name
+    ext = path.suffix.lower()
+    try:
+        if ext == ".pdf":
+            doc = read_pdf(path)
+            doc.name = name
+            return doc
+        text = path.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError) as exc:
+        raise ValueError(f"could not be read: {exc}") from None
+    return html_document(name, text) if ext in HTML_TYPES else text_document(name, text)
+
+
 def read_documents(folder: str | Path) -> tuple[list[Document], list[tuple[str, str]]]:
     """Every .md, .txt, .html and .pdf file in the folder. Returns the documents and the ones that failed, with why."""
     docs, failed = [], []
     for path in sorted(Path(folder).glob("*")):
         if path.suffix.lower() not in DOCUMENT_TYPES:
             continue
-        if path.suffix.lower() == ".pdf":
-            try:
-                docs.append(read_pdf(path))
-            except ValueError as exc:
-                failed.append((path.name, str(exc)))
-            except OSError as exc:
-                failed.append((path.name, f"could not be read: {exc}"))
-            continue
         try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError) as exc:
-            failed.append((path.name, f"could not be read: {exc}"))
-            continue
-        try:
-            docs.append(html_document(path.name, text) if path.suffix.lower() in HTML_TYPES else text_document(path.name, text))
+            docs.append(read_document(path))
         except ValueError as exc:
             failed.append((path.name, str(exc)))
     return docs, failed

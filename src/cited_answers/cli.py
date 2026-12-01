@@ -1,6 +1,9 @@
 """cited-answers: index, ask, score the question set, gate a change, run the experiments, serve the pages.
 
-    cited-answers ask "How long must passwords be?"
+    cited-answers ask "How long must passwords be?" [--corpus FOLDER] [--json]
+    cited-answers search "passwords" [--corpus FOLDER] [--limit 6] [--json]     passages, no model
+    cited-answers check --quote "..." [--quote "..."] [--corpus FOLDER] [--json]  quotes found in the documents, no model
+    cited-answers mcp [--corpus FOLDER]     the MCP server over stdio (also the cited-answers-mcp command)
     cited-answers score [--out results/run.json] [settings]
     cited-answers gate --baseline results/baseline.json --current results/run.json
     cited-answers experiments [--out results/experiments.json]
@@ -68,16 +71,22 @@ class Settings:
         return f"{self.mode} · {self.size} tokens · rerank {self.rerank} · top {self.send} · {self.embedder} · {self.answerer}"
 
 
-def build_search(s: Settings, corpus: Path = CORPUS, offline: bool = False):
-    """The index and the search, with no model for answering or judging: store, embedder, re-ranker, index report.
+def search_parts(s: Settings, offline: bool = False):
+    """An empty index and the search's engines: store, embedder, re-ranker.
     `offline`: a local embedding model must already be in models/ (the hosted image carries it); nothing is downloaded."""
     from .embed import make_embedder
     from .store import MemoryStore, PgStore
 
     embedder = make_embedder(s.embedder, offline=offline)
     store = PgStore(s.dsn, embedder.dims) if s.store == "postgres" else MemoryStore()
-    report = index(corpus, store, embedder, s.size)
     reranker = {"none": NoRerank(), "overlap": OverlapRerank()}.get(s.rerank) or CrossEncoderRerank(s.rerank.split(":", 1)[1])
+    return store, embedder, reranker
+
+
+def build_search(s: Settings, corpus: Path = CORPUS, offline: bool = False):
+    """The index and the search, with no model for answering or judging: store, embedder, re-ranker, index report."""
+    store, embedder, reranker = search_parts(s, offline)
+    report = index(corpus, store, embedder, s.size)
     return store, embedder, reranker, report
 
 
@@ -147,6 +156,62 @@ def run_set(s: Settings, use_cache: bool = True) -> dict[str, Any]:
                                                                "not_indexed": report.not_indexed}, "summary": summary, "rows": rows}
 
 
+def library_command(args, s: Settings) -> int:
+    """ask, search and check over a folder (library.py): text for a person, or --json."""
+    from .access import Viewer, parse_groups
+    from .library import open_library
+
+    lib = open_library(s, args.corpus)
+    for name, why in lib.not_indexed:
+        print(f"not indexed: {name}: {why}", file=sys.stderr)
+    if not lib.documents:
+        print(f"No documents could be read in {args.corpus}.", file=sys.stderr)
+        return 2
+    emit = (lambda data: print(json.dumps(data, indent=1, ensure_ascii=False))) if args.json else None
+    if args.command == "search":
+        passages = lib.search(args.query, args.limit)
+        if emit:
+            emit({"query": args.query, "passages": passages})
+        for p in [] if emit else passages:
+            page = f", page {p['page']}" if p.get("page") else ""
+            print(f"{p['passage_id']}  {p['section']}{page}\n    {p['text'][:300]}{'…' if len(p['text']) > 300 else ''}")
+        return 0
+    if args.command == "check":
+        if not args.quote:
+            print("Give one or more --quote to look for.", file=sys.stderr)
+            return 2
+        checked = [lib.check(q) for q in args.quote]
+        found = sum(c["found"] for c in checked)
+        if emit:
+            emit({"checked": checked, "found": found, "not_found": len(checked) - found})
+        for c in [] if emit else checked:
+            print(f"“{c['quote']}”\n    {c['verdict']}" + (f": {c['title']} › {c['section'].split(' > ', 1)[-1]}"
+                                                         + (f", page {c['page']}" if c.get("page") else "") if c["found"] else ""))
+            if not c["found"] and c.get("closest"):
+                print(f"    closest ({c['similarity']:.0f}%), in {c['closest']['title']}: “{c['closest']['text']}”")
+        return 0 if found == len(checked) else 1
+    from .mcp_server import answer_models
+
+    try:
+        llm, judge, answered_by, judged_by = answer_models(s)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    r = lib.answer(args.question, llm, judge, s.support_mode, viewer=Viewer(parse_groups([args.groups])))
+    if emit:
+        emit(lib.reply_json(r, answered_by, judged_by))
+        return 0
+    if r.answer.outcome != "answered":
+        print(f"The documents do not cover this. ({r.answer.outcome})")
+    for sent in r.answer.sentences:
+        p_ = lib.store.passage(sent.passage_id)
+        print(f"{sent.text}\n    “{sent.quote}” — {p_.section} [{sent.located.how} match{'' if sent.supported is not False else ', not supported'}]")
+    for why, removed in (("its quote was not found", r.answer.dropped), ("its quote does not support it", r.answer.unsupported)):
+        for sent in removed:
+            print(f"Removed ({why}): {sent.text}")
+    return 0
+
+
 EXPERIMENTS = [
     ("baseline", {}),
     ("words only", {"mode": "words"}),
@@ -200,11 +265,29 @@ def main(argv: list[str] | None = None) -> int:
                             choices=("", "drop", "flag") if f == "support" else None,
                             help=f"{helps[f] + '; ' if f in helps else ''}default {default!r}; or set CITED_ANSWERS_{f.upper()}")
 
+    def corpus_arg(sp):
+        sp.add_argument("--corpus", "--docs", type=Path, default=Path(os.environ.get("CITED_ANSWERS_CORPUS") or CORPUS),
+                        help="the folder of documents, read recursively (or CITED_ANSWERS_CORPUS; default: the samples)")
+        sp.add_argument("--json", action="store_true", help="print the result as JSON")
+
     a = sub.add_parser("ask")
     a.add_argument("question")
     a.add_argument("--groups", default="", help="answer as a user in these groups (comma-separated); default: no groups, "
                                                 "so only documents open to everyone are searched")
+    corpus_arg(a)
     settings_args(a)
+    se = sub.add_parser("search", help="the passages a question finds, with their places; no model")
+    se.add_argument("query")
+    se.add_argument("--limit", type=int, default=6)
+    corpus_arg(se)
+    settings_args(se)
+    ck = sub.add_parser("check", help="find quotes in the documents, or flag them with the closest text; no model")
+    ck.add_argument("--quote", action="append", default=[], help="a quote to look for (repeatable)")
+    corpus_arg(ck)
+    settings_args(ck)
+    mc = sub.add_parser("mcp", help="the MCP server over stdio, for Claude Code, Codex, Cursor and other MCP clients")
+    mc.add_argument("--corpus", type=Path, default=None, help="the folder to index at start (or CITED_ANSWERS_CORPUS)")
+    mc.add_argument("--root", type=Path, action="append", default=[], help="another folder add_documents may read")
     sc = sub.add_parser("score")
     sc.add_argument("--out", type=Path, default=Path("results/run.json"))
     sc.add_argument("--no-cache", action="store_true",
@@ -250,24 +333,14 @@ def main(argv: list[str] | None = None) -> int:
         for line in problems:
             print(line, file=sys.stderr)
         return 1 if problems else 0
+    if args.command == "mcp":
+        from .mcp_server import main as mcp_main
+
+        return mcp_main((["--corpus", str(args.corpus)] if args.corpus else []) + [x for r in args.root for x in ("--root", str(r))])
     s = Settings(**{f: getattr(args, f) for f in asdict(Settings()) if hasattr(args, f)})
 
-    if args.command == "ask":
-        from .pipeline import ask as run
-
-        store, embedder, reranker, llm, judge, _ = build(s)
-        from .access import Viewer, parse_groups
-
-        r = run(args.question, store, embedder, reranker, llm, SearchSettings(mode=s.mode, send=s.send), judge=judge,
-                on_unsupported=s.support_mode, viewer=Viewer(parse_groups([args.groups])))
-        if r.answer.outcome != "answered":
-            print(f"The documents do not cover this. ({r.answer.outcome})")
-        for sent in r.answer.sentences:
-            p_ = store.passage(sent.passage_id)
-            print(f"{sent.text}\n    “{sent.quote}” — {p_.section} [{sent.located.how} match{'' if sent.supported is not False else ', not supported'}]")
-        for why, removed in (("its quote was not found", r.answer.dropped), ("its quote does not support it", r.answer.unsupported)):
-            for sent in removed:
-                print(f"Removed ({why}): {sent.text}")
+    if args.command in ("ask", "search", "check"):
+        return library_command(args, s)
     elif args.command == "score":
         result = run_set(s, use_cache=not args.no_cache)
         args.out.parent.mkdir(parents=True, exist_ok=True)

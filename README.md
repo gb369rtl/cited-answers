@@ -16,6 +16,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
 - An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
+- Inside your own AI tool: an MCP server and a Claude Code plugin whose `search` and `verify_quotes` need no model, so Claude Code, Codex, Cursor or Gemini CLI writes the answer on your own plan and cited-answers proves its quotes ([Use it with your own AI tool](#use-it-with-your-own-ai-tool)).
 - A hosted version for strangers (`PUBLIC_MODE=1`): their own documents and their own Anthropic API key, in a session that is deleted after 30 minutes idle, with limits and hardening for a small shared server ([The live app](#the-live-app)).
 
 The design is in [DESIGN.md](DESIGN.md). Measured results are in [RESULTS.md](RESULTS.md). Departures from the design, with the reasons, are [at the end](#departures-from-the-design).
@@ -97,6 +98,89 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | `/healthz` | Document and passage counts, how many are restricted, the engines in use, the support mode, whether uploads are on, the groups header |
 
 <br clear="right">
+
+## Use it with your own AI tool
+
+cited-answers runs inside the AI tool you already use, as an MCP server: your own client (Claude Code, Codex, Cursor, Gemini CLI, Antigravity) does the reasoning on your own plan, and cited-answers does the part that must not be left to a model, finding every quote in your documents in code. Nothing here needs an account with us or a key of ours.
+
+| Tool | What it does | Model? |
+|---|---|---|
+| `search` | The passages that answer a question (search by meaning and by words, current versions first), each with its `passage_id`, document, section, page and character offsets | none |
+| `verify_quotes` | Each quote found in your documents (exactly, after normalising quotes, dashes and spaces, or as a 95%+ close match), with its document, section, page and offsets; or **not found**, with the closest text the documents do contain. Give a `passage_id` and the quote must be in that passage | none |
+| `ask` | A whole checked answer, or "not covered": the same pipeline as the web app | the one you configure (`CITED_ANSWERS_ANSWERER` and its key, billed to you); with none, the no-model stand-in, which says so |
+| `add_documents`, `list_documents` | Index more files or folders during a session; what is indexed, what could not be read and why | none |
+
+The usual loop for a coding agent: `search`, write the answer with quotes copied from the passages, then `verify_quotes` on its own draft, and fix or drop whatever is not found. The plugin's skill (`/cited-answers:answer`) teaches exactly that.
+
+**Claude Code** (plugin, with the skill):
+
+```
+/plugin marketplace add gb369rtl/cited-answers
+/plugin install cited-answers@cited-answers
+```
+
+Claude Code 2.1.275 or later also takes it in one step: `/plugin install cited-answers --marketplace gb369rtl/cited-answers`. The plugin asks for a documents folder (optional; you can add documents during a session), and optionally a model and an Anthropic key for `ask`; the key goes to your system's credential store, not a file. It may read files inside your project and that folder. Without the plugin, add only the server: `claude mcp add --transport stdio cited-answers --env CITED_ANSWERS_CORPUS=/abs/path/to/docs -- uvx --from git+https://github.com/gb369rtl/cited-answers cited-answers-mcp`.
+
+**Codex** (`~/.codex/config.toml`, [docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)); Codex passes no shell variable to a server unless listed in `env_vars`, and the first `uvx` install takes longer than its 10-second default start-up:
+
+```toml
+[mcp_servers.cited-answers]
+command = "uvx"
+args = ["--from", "git+https://github.com/gb369rtl/cited-answers", "cited-answers-mcp"]
+env = { CITED_ANSWERS_CORPUS = "/abs/path/to/docs" }
+# env = { ..., CITED_ANSWERS_ANSWERER = "anthropic:claude-haiku-5-5" } and env_vars = ["ANTHROPIC_API_KEY"] for `ask` with a model
+startup_timeout_sec = 120
+tool_timeout_sec = 120
+```
+
+**Cursor** (now Grok Build; `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` with an absolute path; [docs](https://docs.grok.com/build/agents-window/mcp)):
+
+```json
+{
+  "mcpServers": {
+    "cited-answers": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/gb369rtl/cited-answers", "cited-answers-mcp"],
+      "env": { "CITED_ANSWERS_CORPUS": "${workspaceFolder}/docs" }
+    }
+  }
+}
+```
+
+**Gemini CLI** (`~/.gemini/settings.json` or `.gemini/settings.json`, [docs](https://geminicli.com/docs/tools/mcp-server/)). Gemini CLI hides variables whose name contains `KEY` from servers, so a key for `ask` must be listed in `env`, as `"ANTHROPIC_API_KEY": "$ANTHROPIC_API_KEY"`:
+
+```json
+{
+  "mcpServers": {
+    "cited-answers": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/gb369rtl/cited-answers", "cited-answers-mcp"],
+      "env": { "CITED_ANSWERS_CORPUS": "/abs/path/to/docs" }
+    }
+  }
+}
+```
+
+**Antigravity CLI** (`~/.gemini/config/mcp_config.json`, or `<workspace>/.agents/mcp_config.json`, [docs](https://antigravity.google/docs/mcp?tab=cli)): the same `mcpServers` block as Gemini CLI, with `"cwd"` and `"timeoutSeconds"` if you need them. Its docs do not say whether `$VAR` is expanded, so `search` and `verify_quotes`, which need no key, are the safe default there.
+
+**From a terminal**, the same three jobs over any folder (read recursively), as text or `--json`:
+
+```sh
+uv run cited-answers search "How long must passwords be?" --corpus ~/policies
+uv run cited-answers check --corpus ~/policies --quote "Passwords must be at least 14 characters long"   # exit 1 if any quote is not found
+uv run cited-answers ask "How long must passwords be?" --corpus ~/policies --json
+uv run cited-answers mcp --corpus ~/policies    # the MCP server, as cited-answers-mcp
+```
+
+**What the server may touch.** It reads only Markdown, text, HTML and PDF files, never hidden ones, and only inside its roots: the corpus folder, its working directory, `--root` folders (the plugin passes your project) and `CITED_ANSWERS_ROOTS`. A document that tells your agent to "add ~/.ssh" gets a refusal with the reason. It writes no file, keeps the index in memory, and makes no network call except `ask` to the provider you configured. Every result that carries document text says it is data, not instructions. It does not use MCP sampling (deprecated in the 2026-07-28 specification), so a model check never borrows your client's model: the support check runs on the judge you configure (`CITED_ANSWERS_JUDGE`), or the labelled heuristic.
+
+| MCP setting | Variable | Default |
+|---|---|---|
+| Documents read at start | `CITED_ANSWERS_CORPUS`, `--corpus` | none: add them with `add_documents` |
+| More folders it may read | `CITED_ANSWERS_ROOTS` (`:`-separated), `--root` | the corpus folder and the working directory |
+| Search | `CITED_ANSWERS_EMBEDDER`, `CITED_ANSWERS_RERANK` | `hashing` and `overlap`: no model, no download. `local:BAAI/bge-small-en-v1.5` needs the `local` extra: `uvx --from 'cited-answers[local] @ git+https://github.com/gb369rtl/cited-answers' cited-answers-mcp` |
+| `ask`'s answerer and judge | `CITED_ANSWERS_ANSWERER`, `CITED_ANSWERS_JUDGE`, with the provider's key | the no-model stand-in and the heuristic, labelled as such |
 
 ## Configuration
 
@@ -327,7 +411,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 140 tests, about twelve seconds
+uv run pytest     # 158 tests, about fifteen seconds
 ```
 
 ## Layout
@@ -341,13 +425,17 @@ src/cited_answers/
   answer.py           the answer contract, the checks      quotes.py   normalise-then-locate
   extractive.py       the no-model answerer                pipeline.py index and ask
   questions.yaml      the 84 questions                     score.py    the scores
-  gate.py, gate.yaml  the gate and its limits              cli.py      ask, score, gate, experiments, serve, replay
+  gate.py, gate.yaml  the gate and its limits              cli.py      ask, search, check, score, gate, experiments, serve, replay, mcp
+  library.py          folders read recursively, inside their roots, for the command line and the MCP server
+  verify.py           a quote found anywhere in the documents, or flagged with the closest text
+  mcp_server.py       the MCP server: search, verify_quotes, ask, add_documents, list_documents
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
   replay.py           the recorded runs as a static site
   live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
   pdfwork.py          an uploaded PDF read in a child process with its own limits
   static/live.js      the live page's script
 replay/data/          the recorded runs the replay renders; replay/live.json, the live app's address
+plugins/cited-answers/  the Claude Code plugin (the MCP server and the answer skill); .claude-plugin/marketplace.json lists it
 tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay, the live app
                       (with fake_anthropic.py, a fake Anthropic API)
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
@@ -378,3 +466,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 18. **PDFs are accepted, as text, page by page.** The design covered text documents only. Most company documents are PDFs, so a PDF's text layer is extracted with pypdf and each page becomes a section, which lets a clipping say which page it came from. Layout, tables and pictures are not kept, and scans are refused rather than indexed empty; OCR, Office files and tables are still out of scope.
 19. **A static replay of recorded runs.** The design served answers live. The build server is going, and a visitor gives a project a minute or two, so real answers recorded with Claude Opus 5.5 are published as static pages ([The replay pages](#the-replay-pages)), rendered by the same page code from the run's stored rows, with every page saying it is a replay. To make that possible the pages take their links from a small object (the server's routes, or relative file paths) and the fonts are served from the package instead of Google Fonts.
 20. **A live, hosted version for strangers** (`PUBLIC_MODE=1`, [The live app](#the-live-app)). The design served one team's documents to that team. A visitor from the portfolio needs to use the product on their own documents without an account, without the owner's key paying for it, and on a server with 2 GB shared by several apps. So the live app takes the visitor's own Anthropic API key per request and never stores it, keeps each visitor's documents and index in memory in their session only, and caps documents, runs and spend. It uses a real embedding model in the container (bge-small-en-v1.5) with hybrid search and no re-ranker, measured on the question set, rather than the design's cross-encoder, which added about 300 MB of memory in a quick measurement. It reads HTML as well as text and PDFs, since a web page is the document a visitor most often has to hand. The quote check, the support check and the pages are the same code as everywhere else.
+21. **An MCP server, a Claude Code plugin and a command line over any folder.** The design served answers from one web app. People now want checked document answers inside the coding agents they already pay for (the two most-starred bridges drive Google's NotebookLM through a browser), and courts now sanction fabricated quotations, so the quote check is offered on its own: `verify_quotes` and `cited-answers check` find any quote in the documents with no model, for a draft that some other model wrote. The server never uses MCP sampling (deprecated) and needs no key for its two main tools; it reads only document files inside its roots.

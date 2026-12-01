@@ -219,3 +219,12 @@ def test_replay_pages_run_no_script_and_carry_a_content_security_policy(site):
     for p in pages(site):
         text = p.read_text(encoding="utf-8")
         assert "<script" not in text and 'http-equiv="Content-Security-Policy"' in text and "default-src 'none'" in text, p
+
+
+def test_the_landing_page_shows_how_to_use_it_from_your_own_ai_tool(site):
+    page = (site / "index.html").read_text(encoding="utf-8")
+    part = page.split('id="own-tool"', 1)[1].split("<h2", 1)[0]
+    assert "/plugin marketplace add gb369rtl/cited-answers" in part and "/plugin install cited-answers@cited-answers" in part
+    assert "cited-answers-mcp" in part and "verify_quotes" in part and "no model" in part
+    assert "#use-it-with-your-own-ai-tool" in part and "Codex" in part and "Cursor" in part and "Gemini" in part
+    assert page.index('id="run"') < page.index('id="own-tool"')
