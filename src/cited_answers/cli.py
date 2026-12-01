@@ -436,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
     corpus_arg(se)
     settings_args(se)
     ck = sub.add_parser("check", help="check every quotation in a draft, or given quotes, against the documents; no model")
-    ck.add_argument("draft", nargs="?", help="a draft (.txt, .md, .html or .pdf; - for standard input): every quotation in "
+    ck.add_argument("draft", nargs="?", help="a draft (.txt, .md, .html, .pdf or .docx; - for standard input): every quotation in "
                                              "it is looked for, and [document, p. N] citations are checked")
     ck.add_argument("--quote", action="append", default=[], help="a quote to look for (repeatable)")
     ck.add_argument("--receipt", type=Path, help="with a draft: also write a receipt of the check (.json or .html)")

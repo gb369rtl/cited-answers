@@ -115,25 +115,32 @@ class DraftReport:
                           "or a 95% close match); no model was used."}
 
 
-DRAFT_TYPES = (".txt", ".md", ".markdown", ".html", ".htm", ".pdf")
+DRAFT_TYPES = (".txt", ".md", ".markdown", ".html", ".htm", ".pdf", ".docx")
 
 
-def draft_text(name: str, data: bytes, read_pdf=None) -> str:
-    """A draft file's text. `read_pdf(data)` returns a PDF's text (the hosted app reads it in a child process). Raises
-    ValueError with a reason a person can act on."""
+def draft_text(name: str, data: bytes, read_binary=None) -> str:
+    """A draft file's text. `read_binary(data, ext)` returns a PDF's or a Word file's text (the hosted app reads them in a
+    child process). Raises ValueError with a reason a person can act on."""
     from .ingest import html_text
 
     ext = Path(name or "").suffix.lower()
     if ext not in DRAFT_TYPES:
-        raise ValueError(f"{name or 'the file'}: a draft is read from a .txt, .md, .html or .pdf file")
-    if ext == ".pdf":
-        if b"%PDF-" not in data[:1024]:
-            raise ValueError(f"{name}: not a PDF: its contents do not begin like one")
-        if read_pdf is None:
+        raise ValueError(f"{name or 'the file'}: a draft is read from a .txt, .md, .html, .pdf or .docx file")
+    if ext in (".pdf", ".docx"):
+        if (ext == ".pdf" and b"%PDF-" not in data[:1024]) or (ext == ".docx" and not data.startswith(b"PK\x03\x04")):
+            raise ValueError(f"{name}: not a {'PDF' if ext == '.pdf' else 'Word'} file: its contents do not begin like one")
+        if read_binary is not None:
+            return read_binary(data, ext)
+        if ext == ".pdf":
             from .ingest import pdf_text
 
             return pdf_text(data)[0]
-        return read_pdf(data)
+        from .office import docx_text
+
+        try:
+            return docx_text(data)[0]
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from None
     if b"\x00" in data:
         raise ValueError(f"{name}: not a text file: it holds binary data")
     try:

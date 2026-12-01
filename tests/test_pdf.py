@@ -117,7 +117,7 @@ def test_a_pdf_upload_is_indexed_and_one_with_no_text_is_refused(corpus, tmp_pat
 
 def test_safe_name_takes_pdfs():
     assert safe_name("Fire safety.pdf") == "Fire-safety.pdf"
-    assert safe_name("notes.docx") is None and safe_name("../x.pdf") == "x.pdf"
+    assert safe_name("notes.pptx") is None and safe_name("../x.pdf") == "x.pdf"
 
 
 def test_the_stand_in_index_builds_with_a_pdf(corpus):

@@ -6,10 +6,11 @@ extracted here, in a separate process that caps its own address space and CPU ti
 byte, with pypdf's decompression limits lowered as well. If the file breaks either limit, only this
 process dies, and the visitor is told the file could not be read within the limits.
 
-    python -m cited_answers.pdfwork MEMORY_BYTES CPU_SECONDS MAX_PAGES MAX_CHARS < file.pdf
+    python -m cited_answers.pdfwork MEMORY_BYTES CPU_SECONDS MAX_PAGES MAX_CHARS [.docx|.xlsx|.csv] < file
 
 It writes one JSON object: {"text", "pages", "title"} or {"error": "<a reason a person can act on>"}.
-Nothing is written to disk.
+Nothing is written to disk. Word, Excel and CSV files (office.py) are read the same way, since a .docx or an .xlsx is
+a zip archive that can be built to unpack to gigabytes, and its XML to expand; the fifth argument names the type.
 """
 
 from __future__ import annotations
@@ -32,10 +33,12 @@ class PdfLimits:
     max_chars: int = 250_000
 
 
-def read_isolated(data: bytes, limits: PdfLimits = PdfLimits()) -> tuple[str, list[tuple[int, int, int]], str | None]:
-    """The PDF's text, pages and title, read in a child process. Raises ValueError with a reason a person can act on."""
+def read_isolated(data: bytes, limits: PdfLimits = PdfLimits(), kind: str = ".pdf"
+                  ) -> tuple[str, list[tuple[int, int, int]], str | None]:
+    """The PDF's (or `kind`'s: .docx, .xlsx, .csv) text, pages and title, read in a child process. Raises ValueError with a
+    reason a person can act on."""
     cmd = [sys.executable, "-I", "-m", "cited_answers.pdfwork", str(limits.memory_bytes), str(limits.cpu_seconds),
-           str(limits.max_pages), str(limits.max_chars)]
+           str(limits.max_pages), str(limits.max_chars), kind]
     try:
         done = subprocess.run(cmd, input=data, capture_output=True, timeout=limits.wall_seconds, check=False)
     except subprocess.TimeoutExpired:
@@ -55,10 +58,31 @@ def main(argv: list[str]) -> int:
     import resource
 
     memory, cpu, pages, chars = (int(a) for a in argv[:4])
+    kind = argv[4] if len(argv) > 4 else ".pdf"
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))  # it has no reason to write a file
     data = sys.stdin.buffer.read()
+    if kind != ".pdf":
+        # openpyxl uses numpy when it can import it, and numpy's OpenBLAS reserves more address space than this child
+        # may have; the cells need no numpy, so it is kept out.
+        sys.modules["numpy"] = None  # type: ignore[assignment]
+        from .office import READERS, office_text
+
+        if kind not in READERS:
+            sys.stdout.write(json.dumps({"error": "is not a file type read here"}))
+            return 0
+        try:
+            text, title, _ = office_text("upload" + kind, data, chars)
+            out = {"text": text, "pages": [], "title": title}
+        except ValueError as exc:
+            out = {"error": str(exc)}
+        except MemoryError:
+            out = {"error": "needs more memory to read than this server allows; it may be built to exhaust a reader"}
+        except RecursionError:
+            out = {"error": "is nested too deeply to read"}
+        sys.stdout.write(json.dumps(out))
+        return 0
 
     from pypdf import overwrite_configuration
 

@@ -145,8 +145,9 @@ class Passage:
         return f"{self.section}\n\n{self.text}"
 
 
-DOCUMENT_TYPES = (".md", ".txt", ".pdf", ".html", ".htm")
+DOCUMENT_TYPES = (".md", ".txt", ".pdf", ".html", ".htm", ".docx", ".xlsx", ".csv")
 HTML_TYPES = (".html", ".htm")
+OFFICE_TYPES = (".docx", ".xlsx", ".csv")  # read by office.py: tables kept as `| a | b |` rows
 NO_TEXT = ("has no text that can be extracted: it may be a scan or a picture of text. Run it through OCR (for example "
            "ocrmypdf) and add the result")
 
@@ -203,9 +204,9 @@ def pdf_extractor() -> str:
     return f"pypdf {version('pypdf')}"
 
 
-def read_pdf(path: Path) -> Document:
-    data = path.read_bytes()
-    text, pages, title = pdf_text(data)
+def sidecar(path: Path, data: bytes) -> tuple[DocMeta, str]:
+    """The metadata in a file beside a document that cannot hold front matter (`handbook.pdf.yaml`), and the hash that
+    decides whether the document needs indexing again (the file's and the sidecar's)."""
     side = path.with_name(path.name + ".yaml")
     meta, digest = DocMeta(), hashlib.sha256(data)
     if side.exists():
@@ -218,8 +219,26 @@ def read_pdf(path: Path) -> Document:
         if not isinstance(loaded, dict):
             raise ValueError(f"its {side.name} is not a list of key: value lines")
         meta = parse_meta(loaded)
-    return Document(path.name, title or path.stem, text, digest.hexdigest()[:16], meta, 0, pages, hashlib.sha256(data).hexdigest(),
+    return meta, digest.hexdigest()[:16]
+
+
+def read_pdf(path: Path) -> Document:
+    data = path.read_bytes()
+    text, pages, title = pdf_text(data)
+    meta, digest = sidecar(path, data)
+    return Document(path.name, title or path.stem, text, digest, meta, 0, pages, hashlib.sha256(data).hexdigest(),
                     pdf_extractor())
+
+
+def office_document(name: str, data: bytes, meta: DocMeta | None = None, max_chars: int | None = None,
+                    digest: str | None = None, extracted: tuple[str, str | None, str] | None = None) -> Document:
+    """A Word, Excel or CSV file as a document (office.py), hashed on the file's bytes. `extracted` is (text, title, how)
+    when the text was already taken out, as the hosted app does in a child process."""
+    from .office import office_text
+
+    text, title, how = extracted or office_text(name, data, max_chars)
+    sha = hashlib.sha256(data).hexdigest()
+    return Document(name, title or Path(name).stem, text, digest or sha[:16], meta or DocMeta(), 0, [], sha, how)
 
 
 def text_document(name: str, text: str) -> Document:
@@ -329,6 +348,10 @@ def read_document(path: Path, name: str | None = None) -> Document:
             doc = read_pdf(path)
             doc.name = name
             return doc
+        if ext in OFFICE_TYPES:
+            data = path.read_bytes()
+            meta, digest = sidecar(path, data)
+            return office_document(name, data, meta, digest=digest)
         data = path.read_bytes()
         text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")  # as read_text's universal newlines
     except (UnicodeDecodeError, OSError) as exc:
@@ -373,10 +396,25 @@ def split(doc: Document, size_tokens: int = 350, overlap_tokens: int = 40) -> li
     for section, start, end in sections:
         while start < end and doc.text[start].isspace():
             start += 1
+        tables = [(start + m.start(), start + m.end(0) - (1 if m.group(0).endswith("\n") else 0), m.group(1))
+                  for m in TABLE.finditer(doc.text[start:end])]
+
+        def table_at(i: int):  # the table that offset i falls strictly inside, if any
+            return next((t for t in tables if t[0] < i < t[1]), None)
+
         pos = start
         while pos < end:
             stop = min(pos + size, end)
-            if stop < end:  # end on a paragraph, then a sentence, then a word
+            t = table_at(stop) if stop < end else None
+            if t is not None:  # never cut a table if it can be kept whole; else cut between its rows
+                if t[0] > pos + size // 3:
+                    stop = t[0]
+                elif t[1] - pos <= size * TABLE_FACTOR:
+                    stop = t[1]
+                else:
+                    row = doc.text.rfind("\n", pos, stop)
+                    stop = row + 1 if row > pos else doc.text.find("\n", stop, t[1]) + 1 or t[1]
+            elif stop < end:  # end on a paragraph, then a sentence, then a word
                 window = doc.text[pos:stop]
                 for sep in ("\n\n", ". ", " "):
                     cut = window.rfind(sep)
@@ -387,13 +425,21 @@ def split(doc: Document, size_tokens: int = 350, overlap_tokens: int = 40) -> li
             if text:
                 lead = len(doc.text[pos:stop]) - len(doc.text[pos:stop].lstrip())
                 s = pos + lead
-                out.append(Passage(f"{doc.name}:{s}", doc.name, doc.title, section, text, s, s + len(text), doc.meta))
+                inside = table_at(s)
+                where = f"{section} (table continued; columns: {inside[2].strip()})" if inside else section
+                out.append(Passage(f"{doc.name}:{s}", doc.name, doc.title, where, text, s, s + len(text), doc.meta))
             if stop >= end:
                 break
             pos = max(stop - overlap, pos + 1)
+            if any(t[0] < pos < t[1] or t[0] < stop < t[1] for t in tables):
+                pos = stop  # no overlap into or within a table: the next passage starts on a row
             while pos < stop and not doc.text[pos - 1].isspace():  # start the overlap on a word
                 pos += 1
     return out
+
+
+TABLE = re.compile(r"^\|(.*)\|[ \t]*(?:\n\|.*\|[ \t]*)*(?:\n|$)", re.MULTILINE)  # rows of `| a | b |`, the first kept
+TABLE_FACTOR = 3  # a table up to three passages long is kept whole in one
 
 
 def locate(doc_text: str, quote: str) -> tuple[int, int] | None:

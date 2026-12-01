@@ -47,7 +47,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from .answer import JUDGE_SYSTEM, SYSTEM
-from .ingest import HTML_TYPES, Document, html_document, pdf_document, split, text_document
+from .ingest import HTML_TYPES, Document, html_document, office_document, pdf_document, split, text_document
+from .office import READERS as OFFICE_READERS
 from .llm import Usage
 from .llm.prices import price_for
 from .pdfwork import PdfLimits, read_isolated
@@ -97,7 +98,7 @@ KEY_HEADER = "x-anthropic-key"
 CSRF_HEADER = "x-requested-with"
 COOKIE = "ca_session"
 KEY_SHAPE = re.compile(r"^sk-ant-[A-Za-z0-9_-]{8,300}$")
-UPLOAD_TYPES = (".pdf", ".txt", ".md", ".html", ".htm")
+UPLOAD_TYPES = (".pdf", ".txt", ".md", ".html", ".htm", ".docx", ".xlsx", ".csv")
 # The server's own provider settings: removed at start, so no visitor request can use them.
 SERVER_KEYS = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY")
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
@@ -486,11 +487,21 @@ def read_upload(name: str, data: bytes, limits: Limits = LIMITS, chars_left: int
             raise ValueError("is not a PDF: its contents do not begin like one")
         text, pages, title = read_isolated(data, PdfLimits(max_pages=limits.max_pdf_pages, max_chars=chars_left))
         doc = pdf_document(name, data, text, pages, title)
+    elif ext in (".docx", ".xlsx"):
+        if not data.startswith(b"PK\x03\x04"):
+            raise ValueError(f"is not a {'Word' if ext == '.docx' else 'Excel'} file: its contents do not begin like one")
+        text, _, title = read_isolated(data, PdfLimits(max_chars=chars_left), kind=ext)
+        doc = office_document(name, data, extracted=(text, title, OFFICE_READERS[ext][0]))
+    elif ext == ".csv":
+        if b"\x00" in data:
+            raise ValueError("is not a text file: it holds binary data")
+        text, _, title = read_isolated(data, PdfLimits(max_chars=chars_left), kind=ext)
+        doc = office_document(name, data, extracted=(text, title, OFFICE_READERS[ext][0]))
     else:
         if head.startswith(b"%PDF-"):
             raise ValueError("is a PDF: name it .pdf")
         if head.startswith(b"PK\x03\x04"):
-            raise ValueError("is a zip archive (Word and other Office files are zip archives); save it as PDF or text")
+            raise ValueError("is a zip archive: Word and Excel files are read when they are named .docx or .xlsx")
         if b"\x00" in data:
             raise ValueError("is not a text file: it holds binary data")
         try:
@@ -514,7 +525,8 @@ def check_batch(files: list[tuple[str, bytes]], own: Own | None, limits: Limits 
     for raw_name, data in files:
         name = safe_name(raw_name or "", UPLOAD_TYPES)
         if name is None:
-            refused.append(f"{raw_name or 'A file'}: only PDF, .txt, .md and .html files with a plain name")
+            refused.append(f"{raw_name or 'A file'}: only PDF, Word (.docx), Excel (.xlsx), CSV, .txt, .md and .html files "
+                           f"with a plain name")
             continue
         if not data:
             refused.append(f"{name}: empty")
@@ -529,6 +541,22 @@ def check_batch(files: list[tuple[str, bytes]], own: Own | None, limits: Limits 
         have = after
         kept.append((name, data))
     return kept, refused
+
+
+def embed_batches(passages: list, most_chars: int = 8 * 1_500, most: int = 8) -> Iterator[list]:
+    """Passages in batches of at most `most`, holding at most `most_chars` characters: a table kept whole makes a passage
+    up to three times as long, and the embedder's memory grows with the text in a batch, not the number of passages."""
+    batch: list = []
+    chars = 0
+    for p in passages:
+        n = len(p.indexed_text)
+        if batch and (len(batch) >= most or chars + n > most_chars):
+            yield batch
+            batch, chars = [], 0
+        batch.append(p)
+        chars += n
+    if batch:
+        yield batch
 
 
 # ---- the pages ----
@@ -604,9 +632,9 @@ def docs_panel(own: Own | None, lim: Limits) -> str:
             f'<h2 class="near" id="docs-h">Which documents</h2>{now}'
             f'<form id="upload" class="upload" enctype="multipart/form-data">'
             f'<label for="files">Upload your own documents</label>'
-            f'<input id="files" name="files" type="file" accept=".pdf,.txt,.md,.html,.htm" multiple>'
+            f'<input id="files" name="files" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.html,.htm" multiple>'
             f'<button>Upload and index</button>'
-            f'<p class="hint">PDF (with a text layer), plain text, Markdown or HTML: up to {lim.max_files} files and '
+            f'<p class="hint">PDF (with a text layer), Word, Excel, CSV, plain text, Markdown or HTML (tables are kept whole): up to {lim.max_files} files and '
             f'{lim.max_total_bytes // 1_000_000} MB in all, {lim.max_text_chars:,} characters of text. No key needed. Kept in '
             f'this server\'s memory for this session only; nothing is written to disk.</p></form></section>')
 
@@ -688,7 +716,7 @@ def check_intro(own: Own | None, lim: Limits, error: str = "") -> str:
             f'the documents, in code, with no model and no key: found word for word, or flagged with the closest text they '
             f'hold and the words that differ.</p><p>Checking against <b>{whose}</b>. <a href="/#docspanel">Change the '
             f'documents</a></p><p class="hint">Drafts up to {lim.max_draft_chars:,} characters, or a .txt, .md, .html or '
-            f'.pdf file up to {lim.max_draft_bytes // 1_000_000} MB. It counts as one of your {lim.runs_per_hour} runs an '
+            f'.pdf or .docx file up to {lim.max_draft_bytes // 1_000_000} MB. It counts as one of your {lim.runs_per_hour} runs an '
             f'hour. Nothing is kept: the draft is checked and forgotten.</p>{err}</article>')
 
 
@@ -924,7 +952,9 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 data = await item.read()
                 if len(data) > limits.max_draft_bytes:
                     raise Refused(f"The draft's file is larger than {limits.max_draft_bytes // 1_000_000} MB.", 413)
-                reader = lambda d: read_isolated(d, PdfLimits(max_pages=limits.max_pdf_pages, max_chars=limits.max_draft_chars))[0]  # noqa: E731
+                def reader(d: bytes, ext: str) -> str:  # a PDF or Word draft, read in the limited child process
+                    return read_isolated(d, PdfLimits(max_pages=limits.max_pdf_pages, max_chars=limits.max_draft_chars), kind=ext)[0]
+
                 try:
                     text = await run_in_threadpool(draft_text, item.filename, data, reader)
                 except ValueError as exc:
@@ -1276,10 +1306,10 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 for doc, size in read:
                     passages = split(doc, settings.size)
                     vectors = []
-                    for i in range(0, len(passages), 8):
+                    for batch in embed_batches(passages):
                         with embed_lock:
-                            vectors.extend(embedder.embed([p.indexed_text for p in passages[i:i + 8]], kind="passage"))
-                        done += len(passages[i:i + 8])
+                            vectors.extend(embedder.embed([p.indexed_text for p in batch], kind="passage"))
+                        done += len(batch)
                         emit({"stage": f"Embedding passages on this server: {done} of {total}…", "progress": [done, total]})
                     own.store.replace_document(doc, passages, np.asarray(vectors, dtype=np.float32), embedder.id)
                     own.documents[doc.name] = doc
