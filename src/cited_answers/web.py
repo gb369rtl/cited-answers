@@ -55,6 +55,10 @@ class Links:
     def check(self) -> str:
         return "/check"
 
+    def pdf(self, name: str, start: int, end: int) -> str | None:
+        """A quote on its page of the original PDF (PDF.js in the browser); None where there is no such page."""
+        return f"/documents/{quote(name)}/pdf?from={start}&to={end}"
+
 
 LINKS = Links()
 
@@ -99,6 +103,23 @@ def where(p) -> str:
     return f'{p.title} › {p.section.split(" > ", 1)[-1]}'
 
 
+def pdf_link(d, start: int, end: int, links: Links) -> str:
+    """For a quote in a PDF: a link to it marked on its page of the original, with what the browser needs to place it
+    (its pages, the words the server extracted there, the file's hash). Empty for a text document."""
+    if d is None or not getattr(d, "pages", None):
+        return ""
+    href = links.pdf(d.name, start, end)
+    if href is None:
+        return ""
+    first, last = d.page_at(start), d.page_at(max(end - 1, start))
+    if first is None:
+        return ""
+    words = "page" if first == last or last is None else "pages"
+    span = f"{first}" if first == last or last is None else f"{first}-{last}"
+    return (f' · <a class="pdflink" href="{e(href)}" data-doc="{e(d.name)}" data-first="{first}" data-last="{last or first}" '
+            f'data-hash="{e(d.hash)}" data-text="{e(d.text[start:end])}">on the PDF, {words} {span}</a>')
+
+
 MATCHES = {"exact": "exact match in passage ✓", "normalised": "match in passage after normalising quotes and spaces ✓"}
 
 
@@ -115,10 +136,12 @@ def clipping(s, store, documents: dict, links: Links, removed: bool = False) -> 
                (" · supports the sentence ✓" if s.supported else " · does not support the sentence ✗"))
     stale = status_line(p.meta, documents, links)
     stale = f'<p class="status">{stale}</p>' if stale else ""
-    href = links.document(p.document, p.start + s.located.start, p.start + s.located.end)
+    start, end = p.start + s.located.start, p.start + s.located.end
+    href = links.document(p.document, start, end)
+    on_page = pdf_link(documents.get(p.document), start, end, links)
     return (f'<p class="sentence">{text}</p><blockquote class="clip">{stale}<p>{e(s.quote)}</p>'
             f'<footer><span class="src">{e(where(p))}</span> · <span class="check">{e(check)}{e(support)}</span> · '
-            f'<a href="{e(href)}">in the document</a></footer></blockquote>')
+            f'<a href="{e(href)}">in the document</a>{on_page}</footer></blockquote>')
 
 
 def answer_page(question: str, reply, store, documents: dict | None = None, links: Links = LINKS, show_removed: bool = False,
@@ -297,7 +320,7 @@ STAMPS = {"found": "Found", "close": "Close, not verbatim", "not_found": "Not fo
 def _place(c: dict) -> str:
     """Title › Section, page N."""
     section = (c.get("section") or "").split(" > ", 1)[-1]
-    page = f", page {c['page']}" if c.get("page") else ""
+    page = f", page {c['page']}" if c.get("page") and section != f"Page {c['page']}" else ""
     stale = f" ({c['status']})" if c.get("status") and c["status"] != "current" else ""
     return f'{c.get("title") or c.get("document")}{stale}' + (f" › {section}" if section and section != c.get("title") else "") + page
 
@@ -331,13 +354,14 @@ def draft_item_html(item: dict, documents: dict, links: Links) -> str:
                "with omissions": "found, with the omissions marked ✓", "fuzzy": f"close match ({c.get('similarity', 0):.0f}%)"
                }.get(c.get("match"), c.get("match", ""))
         href = links.document(c["document"], c["start"], c["end"]) if d is not None else ""
-        link = f' · <a href="{e(href)}">in the document</a>' if href else ""
+        link = (f' · <a href="{e(href)}">in the document</a>' + pdf_link(d, c["start"], c["end"], links)) if href else ""
         parts.append(f'<blockquote class="clip{" diff" if status == "close" else ""}"><p>{body}</p><footer><span class="src">'
                      f'{e(_place(c))}</span> · <span class="check">{e(how)}</span>{link}</footer></blockquote>')
     elif c.get("closest"):
         cl = c["closest"]
         href = links.document(cl["document"], cl["start"], cl["end"]) if cl.get("document") in documents else ""
-        link = f' · <a href="{e(href)}">in the document</a>' if href else ""
+        link = (f' · <a href="{e(href)}">in the document</a>'
+                + pdf_link(documents.get(cl["document"]), cl["start"], cl["end"], links)) if href else ""
         parts.append(f'<p class="note">The closest text the documents hold ({c.get("similarity", 0):.0f}% similar); struck '
                      f'words are the draft\'s, underlined ones the document\'s:</p>'
                      f'<blockquote class="clip diff"><p>{_diff_html(word_diff(c.get("quote") or item["text"], cl["text"]))}</p><footer>'
@@ -371,11 +395,13 @@ def draft_report_html(report: dict, documents: dict, links: Links = LINKS, title
     if not items:
         dek = "No quotations of three words or more, and no citations of the documents, were found in this draft."
     skipped = report.get("skipped_short") or []
+    short = (f' {len(skipped)} quoted phrase{"s" if len(skipped) != 1 else ""} of fewer than three words '
+             f'{"were" if len(skipped) != 1 else "was"} not checked'
+             f' ({e(", ".join(chr(8220) + x + chr(8221) for x in skipped[:6]))}{", …" if len(skipped) > 6 else ""}).'
+             if skipped else "")
     note = (f'<p class="note">Checked against {report["documents_checked"]} document{"s" if report["documents_checked"] != 1 else ""}'
-            f' in code; no model was used. {len(skipped)} quoted phrase{"s" if len(skipped) != 1 else ""} of fewer than three '
-            f'words {"were" if len(skipped) != 1 else "was"} not checked'
-            + (f' ({e(", ".join(chr(8220) + x + chr(8221) for x in skipped[:6]))}{", …" if len(skipped) > 6 else ""})' if skipped else "")
-            + "." + (" The draft was longer than is checked here; only its beginning was." if report.get("truncated") else "")
+            f' in code; no model was used.{short}'
+            + (" The draft was longer than is checked here; only its beginning was." if report.get("truncated") else "")
             + "</p>")
     parts = [f'<article class="item report" id="report"><h1>{e(title)}</h1><p class="dek">{e(dek)}</p>{note}']
     if flagged:
@@ -419,6 +445,19 @@ def document_body(d, start: int | None, end: int | None, docs_seen: dict, links:
         head += '<p class="hint">Text taken from the HTML page, its headings kept; layout, links and pictures are not.</p>'
     text = render_pdf(d, start, end) if d.pages else render_document(d.text, start, end, d.body_start)
     return f'<article class="item doc">{head}{text}</article>'
+
+
+def pdf_view_body(d, start: int, end: int, file_url: str, links: Links = LINKS) -> str:
+    """The original PDF's page with a quote marked, drawn by static/pdfquote.js; the extracted text stays one link away."""
+    first, last = d.page_at(start) or 1, d.page_at(max(end - 1, start)) or d.page_at(start) or 1
+    text = d.text[start:end]
+    pages = f"page {first}" if first == last else f"pages {first} to {last}"
+    return (f'<article class="item doc pdfview"><h1>{e(d.title)}</h1><p class="hint">The original PDF, {pages}, drawn in your '
+            f'browser by PDF.js, with the checked quote marked. <a href="{e(links.document(d.name, start, end))}">The same '
+            f'place in the extracted text</a></p><blockquote class="clip"><p>{e(text)}</p></blockquote>'
+            f'<div id="pdfquote" class="pdfquote" data-src="{e(file_url)}" data-first="{first}" data-last="{last}" '
+            f'data-text="{e(text)}"><noscript><p class="notice">Drawing the PDF needs JavaScript; the extracted text is '
+            f'linked above.</p></noscript></div></article>')
 
 
 def engines_line(settings) -> str:
@@ -633,6 +672,29 @@ def app(settings, results: Path, corpus: Path | None = None, uploads: bool = Fal
 
         query = urlencode({k: ", ".join(v) for k, v in (("added", added), ("refused", refused)) if v})
         return RedirectResponse(f"/documents?{query}" if query else "/documents", status_code=303)
+
+    def visible_pdf(request: Request, name: str):
+        d = documents.get(name)
+        if d is None or not d.pages or not viewer_of(request).can_see(d.meta) or not (corpus / name).is_file():
+            raise HTTPException(404, "no such PDF")
+        return d
+
+    @api.get("/documents/{name}/file")
+    def document_file(request: Request, name: str):
+        """The original PDF, for PDF.js in the reader; only a PDF the user may read."""
+        from fastapi.responses import FileResponse
+
+        visible_pdf(request, name)
+        return FileResponse(corpus / name, media_type="application/pdf", content_disposition_type="inline", filename=name)
+
+    @api.get("/documents/{name}/pdf", response_class=HTMLResponse)
+    def document_pdf(request: Request, name: str, start: int = Query(0, alias="from", ge=0),
+                     end: int = Query(0, alias="to", ge=0)) -> str:
+        d = visible_pdf(request, name)
+        end = max(min(end, len(d.text)), start)
+        body = pdf_view_body(d, start, end, f"/documents/{quote(name)}/file")
+        return shell(d.title, body, line, viewer_text(viewer_of(request)), LINKS,
+                     head='<script type="module" src="/static/pdfquote.js"></script>')
 
     @api.get("/documents/{name}", response_class=HTMLResponse)
     def document(request: Request, name: str, start: int | None = Query(None, alias="from"),

@@ -11,7 +11,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - An answer contract: sentences, each with a quote and a passage, or "not covered".
 - A quote check in code: exact, then after normalising quotes, dashes, hyphenation and spaces, then a strict fuzzy match. A sentence whose quote is not found is removed.
 - A support check: the quote must say what the sentence says. With a judge model, a sentence it rejects is removed, like one whose quote was not found; the heuristic stand-in only marks it.
-- Each quote links to its document with the quoted words marked, so a reader can check it in context.
+- Each quote links to its document with the quoted words marked, so a reader can check it in context, and a quote from a PDF also to its original page, drawn in the browser by PDF.js with the quote marked ([The quote on its PDF page](#the-quote-on-its-pdf-page)).
 - Documents can be restricted to groups. Behind a single-sign-on proxy, a user's groups come from a trusted header, and passages they may not read are left out of both searches, so they never reach the model, the page or the API.
 - Documents can say they are archived, a draft or replaced by another. Their passages never rank above the current passage on the same section, the answerer is told which passages are out of date, and a clipping from one says so and links to the document that replaces it.
 - Add your own Markdown, text or PDF documents from the browser, or point it at a folder. A PDF's text is read page by page, so a clipping from one names its page.
@@ -116,6 +116,22 @@ Paste a draft (a brief, a report, a memo, an AI's answer) or choose its file, an
 Where it runs: the **Check a draft** page (`/check`) of the app and of the live app, where no key is needed and visitors can upload their own documents to check against; `cited-answers check DRAFT.md --corpus FOLDER [--json]` (exit 1 when anything is flagged, so it can gate a pipeline); and the MCP tool `check_draft`, with the plugin's `/cited-answers:check-draft` skill. The Pages site shows a sample memo checked this way: [check.html](https://gb369rtl.github.io/cited-answers/check.html).
 
 The same quote check guards the answers: a model's quote that changes a number, a negation or a modal verb no longer passes as a fuzzy match.
+
+## The quote on its PDF page
+
+A quote from a PDF links to its place in the text extracted from it, and also "on the PDF, page N": the original page, drawn in your browser by [PDF.js](https://mozilla.github.io/pdf.js/), with the checked quote marked on it. A quote that runs onto the next page shows both pages. Answers, draft checks and the closest text to a quotation that was not found all carry the link.
+
+![A PDF page in the live app: the quote the check found, marked on the original page, with how PDF.js placed it](docs/pdf-page.png)
+
+- **Placed by the same rule as the check.** The server found the quote in the text pypdf extracted. PDF.js reads the page's text again, and the two can differ in spaces and line breaks, so the browser places the quote after normalising quotes, dashes, hyphenation and spaces, then ignoring spaces, then by its first and last words, and says under the page which it took. If PDF.js cannot place it, the page is shown and that is said plainly; the quote was still checked.
+- **No server memory.** PDF.js is vendored in [`static/pdfjs`](src/cited_answers/static/pdfjs/VENDORED.md) (version 6.5.438, Apache 2.0) and served by the app, so the pages still load nothing from another site and the Content-Security-Policy is unchanged. In the app you run yourself, the PDF is read from the documents folder. The live app never keeps a visitor's PDF: it keeps only the text it extracted, and the page is drawn from the visitor's own copy of the file, held in their tab's memory. After a reload the tab no longer holds it, so the visitor is asked to choose the file again, and its SHA-256 must match the uploaded file's.
+- **Left out:** PDF.js's character maps for some Chinese, Japanese and Korean PDFs, and its WebAssembly image decoders (JPEG 2000), which would need `'wasm-unsafe-eval'` in the policy. Such a page may draw without some text or pictures.
+- **Checked in a real browser** by [`tests/browser_check.py`](tests/browser_check.py) (Chromium, desktop and phone, no console errors): the app's viewer page, the live app's dialog before and after a reload, and a draft check against an uploaded PDF.
+
+| Route (the app) | What it is |
+|---|---|
+| `/documents/{name}/pdf?from=&to=` | The original PDF's page with the quote marked |
+| `/documents/{name}/file` | The PDF itself, inline, for PDF.js; only one the user may read |
 
 ## Use it with your own AI tool
 
@@ -345,6 +361,9 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | Memory, idle after start (`docker stats`) | 260 MiB |
 | Memory at peak, one realistic session: five files at the limits (two PDFs with images, Markdown, HTML and text; 8.3 MB, 249,000 characters) read and embedded in 31 s, then a question (`docker stats` every half second) | 452 MiB |
 | The same, as the kernel counts it, page cache included (`memory.peak` of the container's cgroup) | 489 MB |
+| 2026-12-01, with draft checks and PDF pages ([`tests/measure_live_memory.py`](tests/measure_live_memory.py)): idle after start | 261 MiB |
+| 2026-12-01, peak in one session: five files at the limits (two PDFs full of images, Markdown, HTML and text; 7.1 MB, about 247,000 characters) uploaded with no key and embedded, a question, and a 30,000-character draft checked (`docker stats` as it streams) | 468 MiB |
+| 2026-12-01, the same as the kernel counts it (`memory.peak`) | 492 MB |
 | Cold start, `docker start` to `/healthz` 200, with no network (three starts) | 4.8 to 7.7 s |
 | Image | 810 MB on disk, 212 MB compressed |
 | On arm64: GitHub's `ubuntu-24.04-arm` runner, the CI job of 2026-11-30, `docker run` with no network to `/healthz` 200 | 3 s |
@@ -432,7 +451,8 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 176 tests, about fifteen seconds
+uv run pytest     # 183 tests, about fifteen seconds
+python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
 ## Layout
@@ -456,6 +476,7 @@ src/cited_answers/
   live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
   pdfwork.py          an uploaded PDF read in a child process with its own limits
   static/live.js      the live page's script
+  static/pdfquote.js  a checked quote drawn on its PDF page (PDF.js, vendored in static/pdfjs)
 replay/data/          the recorded runs the replay renders; replay/live.json, the live app's address
 plugins/cited-answers/  the Claude Code plugin (the MCP server and the answer skill); .claude-plugin/marketplace.json lists it
 tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay, the live app
@@ -490,3 +511,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 20. **A live, hosted version for strangers** (`PUBLIC_MODE=1`, [The live app](#the-live-app)). The design served one team's documents to that team. A visitor from the portfolio needs to use the product on their own documents without an account, without the owner's key paying for it, and on a server with 2 GB shared by several apps. So the live app takes the visitor's own Anthropic API key per request and never stores it, keeps each visitor's documents and index in memory in their session only, and caps documents, runs and spend. It uses a real embedding model in the container (bge-small-en-v1.5) with hybrid search and no re-ranker, measured on the question set, rather than the design's cross-encoder, which added about 300 MB of memory in a quick measurement. It reads HTML as well as text and PDFs, since a web page is the document a visitor most often has to hand. The quote check, the support check and the pages are the same code as everywhere else.
 21. **An MCP server, a Claude Code plugin and a command line over any folder.** The design served answers from one web app. People now want checked document answers inside the coding agents they already pay for (the two most-starred bridges drive Google's NotebookLM through a browser), and courts now sanction fabricated quotations, so the quote check is offered on its own: `verify_quotes` and `cited-answers check` find any quote in the documents with no model, for a draft that some other model wrote. The server never uses MCP sampling (deprecated) and needs no key for its two main tools; it reads only document files inside its roots.
 22. **Check a draft, and uploads in the live app without a key.** The design checked quotes only inside its own answers. Fabricated quotations are now sanctioned in court, so any draft can be checked: every quotation found word for word or flagged, with the closest text. Because that needs no model, the live app now reads a visitor's own documents without a key too (the stand-in answers them, labelled, until a key is given); before, an upload needed a key because only Claude answered uploads. The same limits apply (10 runs an hour from one address, 2 at a time, 25 sessions holding documents). The quote check also stopped accepting a fuzzy match that changes a number, a negation or a modal verb, in answers and drafts alike: "up to ten days" is 95% similar to "up to five days" and says something else.
+23. **The original PDF page, drawn in the browser.** The design linked a quote to its place in the extracted text. Users of other tools complain that citations open the whole document, or page 1, or the wrong page for tables that run across pages, so a quote from a PDF is also shown on its page of the original, drawn client-side by a vendored PDF.js, so the server keeps no PDF and loads nothing from another site.

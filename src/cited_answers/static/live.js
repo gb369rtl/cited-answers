@@ -1,6 +1,9 @@
 // cited-answers, live: the page's own script (no third-party code).
 // The visitor's Anthropic API key is kept in this tab's sessionStorage only, never in localStorage or a cookie, and
 // is sent only in the X-Anthropic-Key header of this page's own requests to this server, never in a URL.
+// The visitor's own PDFs, by the name the server gives them, in this tab's memory only (never in storage).
+const livePdfs = new Map();
+
 (() => {
   "use strict";
   const KEY = "cited-answers:key", MODEL = "cited-answers:model", CAP = "cited-answers:cap";
@@ -12,6 +15,8 @@
   if (!ask || !run || !keyForm) return;
   const NO_KEY = keyStatus.textContent;
   let busy = false;
+  const pdfs = livePdfs;
+  const safeName = (n) => n.split(/[\\/]/).pop().replace(/ /g, "-");
 
   const key = () => tab.getItem(KEY) || "";
   const mode = () => ($("#docspanel") || {dataset: {mode: "samples"}}).dataset.mode;
@@ -206,6 +211,7 @@
     const say = (text, cls) => status.append(el("p", cls || "hint", text));
     const files = $("#files").files;
     if (!files.length) { say("Choose one or more files first.", "notice refused"); return; }
+    for (const f of files) if (/\.pdf$/i.test(f.name)) pdfs.set(safeName(f.name), f);
     busy = true;
     const button = ev.target.querySelector("button");
     button.disabled = true;
@@ -260,4 +266,97 @@
     tab.removeItem(KEY);
     window.location.assign("/");
   });
+})();
+
+// On every live page (answers and draft checks): a quote's "on the PDF" link opens its page, drawn here.
+(() => {
+  "use strict";
+  const pdfs = livePdfs;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // ---- a quote on its page of the original PDF ----
+  // The server keeps only the text it extracted from a PDF. The page is drawn here, by PDF.js (static/pdfquote.js),
+  // from the visitor's own copy of the file, held in this tab's memory and never sent again. After a reload the tab no
+  // longer holds it, so the visitor is asked to choose it again; its SHA-256 must match the uploaded file's.
+
+  async function sha16(buf) {
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+    return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  }
+
+  let dialog = null;
+  function pdfDialog() {
+    if (dialog) return dialog;
+    dialog = el("dialog", "pdfdialog");
+    dialog.setAttribute("aria-labelledby", "pdftitle");
+    const bar = el("div", "bar"), title = el("h2", "", ""), close = el("button", "quiet", "Close");
+    title.id = "pdftitle";
+    close.type = "button";
+    close.addEventListener("click", () => dialog.close());
+    bar.append(title, close);
+    const body = el("div", "pdfbody");
+    dialog.append(bar, body);
+    document.body.append(dialog);
+    return dialog;
+  }
+
+  async function openPdf(d) {
+    const dlg = pdfDialog();
+    const title = dlg.querySelector("#pdftitle"), body = dlg.querySelector(".pdfbody");
+    title.textContent = `${d.doc}, page ${d.first}${d.last !== d.first ? `-${d.last}` : ""}`;
+    const quote = el("blockquote", "clip");
+    quote.append(el("p", "", d.text));
+    body.replaceChildren(quote);
+    if (!dlg.open) dlg.showModal();
+    const fail = (msg) => body.append(el("p", "notice refused", msg));
+    const show = async (file) => {
+      const buf = await file.arrayBuffer();
+      if (d.hash && (await sha16(buf.slice(0))) !== d.hash) {
+        pdfs.delete(d.doc);
+        fail(`That is not the file that was uploaded as ${d.doc}: its contents differ. Choose the same file.`);
+        return ask();
+      }
+      const view = el("div", "pdfquote");
+      body.replaceChildren(quote, view);
+      try {
+        const mod = await import("/static/pdfquote.js");
+        await mod.showQuote(view, {data: buf}, {first: +d.first, last: +d.last, text: d.text});
+      } catch (_) {
+        fail("This PDF could not be drawn in the browser. The quote's place in the extracted text is one link away.");
+      }
+    };
+    const ask = () => {
+      const form = el("form", "again"), input = el("input");
+      const label = el("label", "", `This tab no longer holds ${d.doc} (the page was reloaded since it was uploaded). ` +
+        "Choose the same file to see the page: it is read here, in your browser, and not uploaded again.");
+      input.type = "file";
+      input.accept = ".pdf";
+      input.id = "pdfagain";
+      label.htmlFor = "pdfagain";
+      form.append(label, input);
+      body.append(form);
+      input.addEventListener("change", () => {
+        if (!input.files.length) return;
+        pdfs.set(d.doc, input.files[0]);
+        show(input.files[0]);
+      });
+    };
+    const file = pdfs.get(d.doc);
+    if (file) await show(file);
+    else ask();
+  }
+
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest("a.pdflink");
+    if (!a || !window.crypto || !crypto.subtle) return;  // without them, the link opens the text reader
+    ev.preventDefault();
+    openPdf(a.dataset);
+  });
+
 })();
