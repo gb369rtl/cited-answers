@@ -274,6 +274,11 @@ These are behaviours, shown by tests (`uv run pytest`) rather than measured as r
 
 ## Not measured yet
 
+- **Which local models pass the gate.** The `local:` provider (Ollama, LM Studio, llama.cpp, vLLM) is wired in and tested against a fake server, but no local model has answered the question set: this build server runs no model server, and none may be installed on it. The table of which local models keep their quotes, refuse what is not covered and pass the `model` floors is not measured yet. To measure one: `ollama pull MODEL`, then `uv run cited-answers score --answerer local:MODEL --judge local:MODEL --out results/local-MODEL.json --no-cache` twice (for its noise), and `uv run cited-answers gate --baseline results/model-84q-drop-v2.json --current results/local-MODEL.json`.
+- **Word, Excel, CSV and table questions.** They are read and tested (`tests/test_office.py`), but no question in the set is about one.
+- **The draft check, the questionnaire and receipts on real material.** They are tested on invented drafts, questions and documents; how many fabricated quotations they catch in real briefs is not measured.
+- **The live app's start-up with these features** (shared machine; the arm64 CI job prints it).
+
 - **PDF questions.** PDFs are read and tested (`tests/test_pdf.py`), but no question in the set is about a PDF.
 - **The other providers' answerers** (Gemini, OpenAI, OpenRouter) need their keys; only Claude Opus 5.5 has answered.
 - **A judge from another provider.** The support judge is a Claude model checking a Claude model's sentences; a judge from another family would show whether that shares blind spots.

@@ -34,6 +34,13 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # A model on your own machine (CITED_ANSWERS_ANSWERER=local:<model>): http://host.docker.internal:11434/v1 for Ollama.
+      LOCAL_LLM_BASE_URL: ${LOCAL_LLM_BASE_URL:-}
+      LOCAL_LLM_API_KEY: ${LOCAL_LLM_API_KEY:-}
+      COMPAT_LLM_BASE_URL: ${COMPAT_LLM_BASE_URL:-}
+      COMPAT_LLM_API_KEY: ${COMPAT_LLM_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # so the container can reach a model server on this machine
     volumes:
       # Seeded from the image's sample documents on first start; uploads are kept here.
       - corpus:/app/corpus

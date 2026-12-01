@@ -149,3 +149,24 @@ kept the measured peak at 416-425 MiB with Word and Excel files in the session.
 **Still open.** Tables inside PDFs are still flattened (pypdf text). No OCR for scans. Merged cells, charts and text
 boxes are not read. The question set has no Office or table questions yet, so this parsing is tested by unit tests,
 not scored by the gate.
+
+## 7. A local model, with the same checks
+
+**The gap.** Open-source users ask first for local and offline use: "So you wanna build a local RAG?" drew 390 points
+([HN 46080364](https://news.ycombinator.com/item?id=46080364)), and one commenter wants "a local, fully offline and
+open-source software ... producing references to the original sources" ([HN 46085885](https://news.ycombinator.com/item?id=46085885)).
+After *United States v. Heppner* held a defendant's AI chats unprivileged, in part on the consumer terms
+([Debevoise](https://www.debevoise.com/insights/publications/2026/02/sdny-rules-ai-generated-documents-are-not-protect)),
+keeping documents on one's own machine matters in law too. But citation features degrade with small models: Kotaemon's
+highlight works "less than once in ten times" with Llama3.1-8B ([#541](https://github.com/Cinnamon/kotaemon/issues/541)),
+and none of the tools that run local models publishes per-model quote and refusal scores.
+
+**What cited-answers does now.** `local:<model>` answers (and judges, and scores the gate) through the user's own
+Ollama, LM Studio, llama.cpp or vLLM server, via the shared agentllm provider; the server and the model are checked
+before a run with a plain sentence when either is missing, and costs read "local model, no API cost". Because the quote
+check is code, a local model's invented quotes are removed like any model's, and a sentence whose quote is not found
+never reaches the reader. The MCP server, the plugin and the container take the same setting.
+
+**Still open.** Which local models pass the gate is **not measured yet**: this build server runs no model server. The
+command to measure one is in RESULTS.md. The hosted app cannot reach a visitor's machine, so it stays on Claude with the
+visitor's key.

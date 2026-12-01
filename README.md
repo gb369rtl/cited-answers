@@ -247,6 +247,14 @@ tool_timeout_sec = 120
 
 **Antigravity CLI** (`~/.gemini/config/mcp_config.json`, or `<workspace>/.agents/mcp_config.json`, [docs](https://antigravity.google/docs/mcp?tab=cli)): the same `mcpServers` block as Gemini CLI, with `"cwd"` and `"timeoutSeconds"` if you need them. Its docs do not say whether `$VAR` is expanded, so `search` and `verify_quotes`, which need no key, are the safe default there.
 
+**A local model, no API cost.** `ask`, questionnaires and the quality gate can answer with a model on your own machine: `local:<model>` talks to an OpenAI-compatible server (Ollama by default, `LOCAL_LLM_BASE_URL` for LM Studio, llama.cpp or vLLM), and every place a cost would show says "local model, no API cost". The quote check is code, so a weaker local model's invented quotes are removed like anyone's; which local models pass the gate is not measured yet ([RESULTS](RESULTS.md#not-measured-yet)). An embedder named `local:` is a different thing: an embedding model run in the process (the `local` extra).
+
+```sh
+ollama pull qwen3:8b
+CITED_ANSWERS_ANSWERER=local:qwen3:8b CITED_ANSWERS_JUDGE=local:qwen3:8b uv run cited-answers ask "How long must passwords be?"
+uv run cited-answers score --answerer local:qwen3:8b --judge local:qwen3:8b --out results/local-qwen3.json   # then gate it
+```
+
 **From a terminal**, the same three jobs over any folder (read recursively), as text or `--json`:
 
 ```sh
@@ -271,7 +279,9 @@ Every setting is a flag, or an environment variable `CITED_ANSWERS_<NAME>` (whic
 
 | Setting | Flag / variable | Default | Options |
 |---|---|---|---|
-| Answerer | `--answerer` / `CITED_ANSWERS_ANSWERER` | `extractive` (no model) | `anthropic:claude-opus-5-5` (the intended default once a key is set), or any `provider:model` of Anthropic, OpenAI, Gemini or OpenRouter |
+| Answerer | `--answerer` / `CITED_ANSWERS_ANSWERER` | `extractive` (no model) | `anthropic:claude-opus-5-5` (the intended default once a key is set), or any `provider:model` of Anthropic, OpenAI, Gemini or OpenRouter; `local:<model>` for a model on your own Ollama, LM Studio, llama.cpp or vLLM server (local model, no API cost); `compat:<model>` for another OpenAI-compatible endpoint |
+| Local model server | `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_API_KEY` | `http://localhost:11434/v1` (Ollama), no key | LM Studio `http://localhost:1234/v1`; from the container, `http://host.docker.internal:11434/v1`. Checked before a run: "No local model server at ..." or "has no model ... run `ollama pull`" |
+| Compatible endpoint | `COMPAT_LLM_BASE_URL`, `COMPAT_LLM_API_KEY` | none | any OpenAI-compatible gateway, such as LiteLLM |
 | Support judge | `--judge` / `CITED_ANSWERS_JUDGE` | the labelled heuristic | `anthropic:claude-haiku-5-5`, or any `provider:model` |
 | Unsupported sentences | `--support` / `CITED_ANSWERS_SUPPORT` | `drop` with a judge model, `flag` with the heuristic | `drop`: removed and listed, and an answer left empty becomes "not covered"; `flag`: shown with a cross |
 | Embedder | `--embedder` / `CITED_ANSWERS_EMBEDDER` | `hashing` (no model) | `local:BAAI/bge-small-en-v1.5`, `local:Qwen/Qwen3-Embedding-0.6B-Q` (the `local` extra), `openai:MODEL`, `gemini:MODEL`, `openrouter:MODEL` |
@@ -509,7 +519,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 217 tests, about twenty-five seconds
+uv run pytest     # 226 tests, about twenty-five seconds
 python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
@@ -541,7 +551,7 @@ src/cited_answers/
 replay/data/          the recorded runs the replay renders; replay/live.json, the live app's address
 plugins/cited-answers/  the Claude Code plugin (the MCP server and the answer skill); .claude-plugin/marketplace.json lists it
 tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay, the live app
-                      (with fake_anthropic.py, a fake Anthropic API)
+                      (with fake_anthropic.py, a fake Anthropic API, and fake_openai.py, a fake local model server)
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
 .github/workflows/    ci.yml (tests, the image on amd64 and arm64), quality.yml (score and gate each change, and nightly),
                       pages.yml (the replay)
@@ -576,3 +586,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 24. **A questionnaire mode.** The design answered one question at a time. Batch question sets (security questionnaires, RFPs, due diligence) are the clearest paid demand for document answering, served only by paid tools, so a spreadsheet of questions can be answered in one run, with the same checks per row, "not covered" rows, an estimate first and a cap. openpyxl (with defusedxml) reads and writes the spreadsheets; an uploaded workbook's unpacked size is checked first and its formulas are read as saved values, never run.
 25. **Receipts.** The design's answers lived on a page. People want an audit trail they can keep and show (law firms buy one), and the live app deletes a session after 30 minutes idle, so every answer and draft check can be downloaded as a receipt that records each quote's place and each document's SHA-256, and `cited-answers verify` re-checks it against anyone's copy of the documents. Documents now keep the SHA-256 of their whole file and the name of the extractor, which the receipt needs.
 26. **Word, Excel and CSV, with tables kept whole.** The design read text documents only, and PDFs were added later. Office files are what most teams hold, and users of other tools report that tables are where parsing fails, so `.docx`, `.xlsx` and `.csv` are read with their headings and tables, each table as rows that splitting keeps in one passage when it fits in three, cutting between rows (and naming the columns) when it does not. Word is parsed with the standard library and defusedxml rather than python-docx, to keep the image small and to control the limits on a hostile file.
+27. **Local and compatible models.** The vendored agentllm (now at `244e241`) adds `local:<model>` and `compat:<model>`, so a user can answer, run questionnaires and score the gate with a model on their own server at no API cost; the server and the model are checked before a run and named plainly when missing. The live app still offers only Claude on the visitor's own key, since a hosted app cannot reach a visitor's machine.
