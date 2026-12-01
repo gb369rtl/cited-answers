@@ -18,6 +18,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - An 84-question set and a CI gate that fails a change that makes things worse, run on every pull request and nightly.
 - Check a draft: every quotation in a brief, report or AI answer found word for word in the documents or flagged with the closest text and the words that differ, in code, with no model and no key ([Check a draft](#check-a-draft)).
 - A questionnaire mode: a CSV or Excel file of questions in, a spreadsheet of checked answers out, with "not covered" rows, every quote's place, an estimate before it starts and a spending cap ([Questionnaire](#questionnaire)).
+- A receipt for every answer and draft check, with each quote's place and each document's SHA-256, that `cited-answers verify` re-checks against anyone's copy of the documents ([A receipt anyone can re-check](#a-receipt-anyone-can-re-check)).
 - Inside your own AI tool: an MCP server and a Claude Code plugin whose `search` and `verify_quotes` need no model, so Claude Code, Codex, Cursor or Gemini CLI writes the answer on your own plan and cited-answers proves its quotes ([Use it with your own AI tool](#use-it-with-your-own-ai-tool)).
 - A hosted version for strangers (`PUBLIC_MODE=1`): their own documents and their own Anthropic API key, in a session that is deleted after 30 minutes idle, with limits and hardening for a small shared server ([The live app](#the-live-app)).
 
@@ -135,6 +136,23 @@ uv run cited-answers questionnaire questions.xlsx --corpus ~/policies --answerer
 ```
 
 In the live app (`/questionnaire`), on the visitor's key (or the stand-in, with no key, labelled): up to 25 questions and 1 MB, 3 questionnaires an hour from one address, model calls stopping after 5 minutes, a cap from $0.01 to $5.00 (default $1.00). The spreadsheet is made in memory and handed to the browser as a download; nothing is kept. The app you run yourself has the same page, answered by the model it is configured with. The Pages site shows [eight sample questions](https://gb369rtl.github.io/cited-answers/questionnaire.html) answered by the stand-in, with the `.xlsx` to download.
+
+## A receipt anyone can re-check
+
+Every answer and every draft check offers a receipt to download, as JSON or as a readable page that holds the same JSON. It records what was shown (the question or the draft's hash, each sentence with its quote, who answered and who checked support) and, for every quote, its place: the document, section, page and character offsets, with the words found there. Each document is named by the SHA-256 of its file and of the text extracted from it, and how that text was extracted (UTF-8, or pypdf with its version).
+
+```sh
+uv run cited-answers ask "How long must passwords be?" --corpus ~/policies --receipt answer.html
+uv run cited-answers check brief.md --corpus ~/record --receipt check.json
+uv run cited-answers verify answer.html --docs ~/policies
+# VERIFIED: How long must passwords be? ...
+#   it-security.md: the same file
+#   "Passwords must be at least 14 characters long.": at its recorded place, word for word
+```
+
+`verify` finds each document by name (or, if it was renamed, by its file's SHA-256), extracts its text again and looks for every quote at its recorded offsets: **at its place**, **moved** (the document changed and the quote is still in it, found by the same rule as the check; the verdict is "verified, with changes"), or **not found** (the verdict is "failed", exit 1). It does not re-check whether a quote supports its sentence, which was the judge's call, and it says whose. The receipt carries the SHA-256 of its own content, which shows an accidental edit but is not a signature: anyone can recompute it.
+
+The links are data URLs, so they work without a script and the server keeps nothing; in the live app, whose sessions are deleted after 30 minutes idle, a receipt is how an answer is shared. The MCP tools `ask` and `check_draft` return one with `"receipt": true`.
 
 ## The quote on its PDF page
 
@@ -348,7 +366,8 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 4. Paste their own Anthropic API key, under the line "Used only for this session, sent only to Anthropic, never stored or logged." It is checked with `GET /v1/models`, which costs nothing, and Anthropic's refusals are shown as a sentence: invalid key, no credit, rate limited, overloaded.
 5. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
 6. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), with or without a key, watch them being read and embedded, and ask about them (Claude on their key, or the labelled stand-in) or check a draft against them. Each quote opens its marked place in their document.
-7. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
+7. Download a receipt of any answer or draft check (JSON, or a page holding it) to keep or share it: the session is deleted, the receipt is not, and anyone with the documents can re-check it.
+8. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
 
 **The visitor's key.** The browser keeps it in `sessionStorage` (this tab only; never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the page's own requests, never in a URL. The server holds it for that request: it builds an Anthropic client for the run with that key and the Anthropic API as its only address, closes it after, and never writes the key to a file, a log, an error or a response. At start it removes its own `ANTHROPIC_*` variables and other provider keys from its environment, so no visitor's request can ever use them, and a log filter strips anything shaped like a key as a last guard. `test_the_key_is_never_written_anywhere` drives a whole session with a fake `sk-ant-test-...` key against a fake Anthropic API ([tests/fake_anthropic.py](tests/fake_anthropic.py)) and finds it in no log, file, response or built page, and in no request to the API except its authorization header.
 
@@ -476,7 +495,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 194 tests, about fifteen seconds
+uv run pytest     # 205 tests, about twenty seconds
 python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
@@ -497,6 +516,7 @@ src/cited_answers/
   mcp_server.py       the MCP server: search, verify_quotes, check_draft, ask, add_documents, list_documents
   draft.py            a draft's quotations and citations, each found or flagged
   questionnaire.py    a spreadsheet of questions read, answered row by row under a cap, written back
+  receipt.py          receipts of answers and draft checks, and verify: every quote re-checked against a folder
   web.py, static/     the Agate pages, reader, uploads, API  llm/      agentllm, vendored
   replay.py           the recorded runs as a static site
   live.py             the live app: sessions, the visitor's key, limits, uploads, hardening
@@ -539,3 +559,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 22. **Check a draft, and uploads in the live app without a key.** The design checked quotes only inside its own answers. Fabricated quotations are now sanctioned in court, so any draft can be checked: every quotation found word for word or flagged, with the closest text. Because that needs no model, the live app now reads a visitor's own documents without a key too (the stand-in answers them, labelled, until a key is given); before, an upload needed a key because only Claude answered uploads. The same limits apply (10 runs an hour from one address, 2 at a time, 25 sessions holding documents). The quote check also stopped accepting a fuzzy match that changes a number, a negation or a modal verb, in answers and drafts alike: "up to ten days" is 95% similar to "up to five days" and says something else.
 23. **The original PDF page, drawn in the browser.** The design linked a quote to its place in the extracted text. Users of other tools complain that citations open the whole document, or page 1, or the wrong page for tables that run across pages, so a quote from a PDF is also shown on its page of the original, drawn client-side by a vendored PDF.js, so the server keeps no PDF and loads nothing from another site.
 24. **A questionnaire mode.** The design answered one question at a time. Batch question sets (security questionnaires, RFPs, due diligence) are the clearest paid demand for document answering, served only by paid tools, so a spreadsheet of questions can be answered in one run, with the same checks per row, "not covered" rows, an estimate first and a cap. openpyxl (with defusedxml) reads and writes the spreadsheets; an uploaded workbook's unpacked size is checked first and its formulas are read as saved values, never run.
+25. **Receipts.** The design's answers lived on a page. People want an audit trail they can keep and show (law firms buy one), and the live app deletes a session after 30 minutes idle, so every answer and draft check can be downloaded as a receipt that records each quote's place and each document's SHA-256, and `cited-answers verify` re-checks it against anyone's copy of the documents. Documents now keep the SHA-256 of their whole file and the name of the extractor, which the receipt needs.
