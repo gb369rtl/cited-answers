@@ -26,6 +26,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 import zlib
@@ -180,12 +181,35 @@ def mib(text: str) -> float:
     return float(m.group(1)) * {"KiB": 1 / 1024, "MiB": 1, "GiB": 1024, "kB": 1 / 1024, "MB": 1, "GB": 1024}.get(m.group(2), 1)
 
 
+def worst_case_changes(url: str) -> None:
+    """Two versions whose one section repeats a sentence: the slowest case for matching, at and over the live app's cap."""
+    def version(name: str, last: str, n: int) -> tuple[str, str, bytes]:
+        head = f"---\nstatus: archived\nsuperseded_by: new.md\n---\n" if name == "old.md" else ""
+        return ("files", name, f"{head}# Policy\n\n## Notes\n\n{'Same line. ' * (n - 1)}{last}\n".encode())
+
+    _, cookie = post(f"{url}/api/documents/samples", b"", "application/json", "")
+    for n, label in ((2000, "at the cap (2,000 sentences)"), (2001, "one over the cap")):
+        body, ctype = multipart([version("old.md", "Same line.", n), version("new.md", "Other line.", n)])
+        out, cookie = post(f"{url}/api/documents", body, ctype, cookie)
+        req = urllib.request.Request(f"{url}/changes/old.md", headers={"Cookie": cookie})
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                code, text = r.status, r.read().decode()
+        except urllib.error.HTTPError as exc:
+            code, text = exc.code, exc.read().decode()
+        print(f"changes {label}: HTTP {code}, {'compared' if '<ins>' in text or 'Changed' in text else 'refused' if code == 413 else text[:80]}")
+        post(f"{url}/api/documents/samples", b"", "application/json", cookie)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--container", default="ca-live")
     ap.add_argument("--url", default="http://127.0.0.1:8062")
     ap.add_argument("--questionnaire", type=Path, help="also run this questions file (CSV or XLSX) on the stand-in")
     ap.add_argument("--office", action="store_true", help="upload a Word file and an Excel workbook in place of Markdown and text")
+    ap.add_argument("--changes", action="store_true",
+                    help="then, in a fresh session, compare two versions whose one section is the same sentence 2,000 times "
+                         "(the most the live app compares, and its worst case), and one a sentence over (refused)")
     args = ap.parse_args()
     seen: list[float] = []
     stats = subprocess.Popen(["docker", "stats", "--format", "{{.MemUsage}}", args.container], stdout=subprocess.PIPE, text=True)
@@ -212,6 +236,8 @@ def main() -> int:
             body, ctype = multipart([("file", args.questionnaire.name, args.questionnaire.read_bytes())])
             out, cookie = post(f"{args.url}/api/questionnaire", body, ctype, cookie)
             print("questionnaire:", out[-160:].replace("\n", " "))
+        if args.changes:
+            worst_case_changes(args.url)
     time.sleep(3)
     stats.terminate()
     peak_cgroup = subprocess.run(["docker", "exec", args.container, "cat", "/sys/fs/cgroup/memory.peak"],

@@ -170,3 +170,30 @@ never reaches the reader. The MCP server, the plugin and the container take the 
 **Still open.** Which local models pass the gate is **not measured yet**: this build server runs no model server. The
 command to measure one is in RESULTS.md. The hosted app cannot reach a visitor's machine, so it stays on Claude with the
 visitor's key.
+
+## 8. What changed between two versions of a document
+
+**The gap.** The wrong-version answer is one of the commonest complaints (problem P4 in [user-problems.md](user-problems.md)), and
+once a reader knows a document was replaced, the next question is what is different. The tools that answer it are paid
+and legal-only: Harvey says a commercial redline "can carry 100 or more tracked changes" and separates "what changed" from
+"whether the change is acceptable" ([Harvey](https://www.harvey.ai/blog/ai-contract-comparison)); Spellbook's 2026 guide says
+some tools "excel at precise redlines, others at semantic risk review" ([Spellbook](https://www.spellbook.legal/learn/best-ai-legal-document-comparison-software)).
+Word's compare has no AI, and I found no independent benchmark of AI version comparison, nor any account of how these
+tools treat moved or renumbered clauses.
+
+**What cited-answers does now.** A document that names its replacement (`superseded_by`), or any two documents, can be
+compared with no model and no key: sections are matched by heading (the title ignored), sentences compared with difflib,
+and every change is shown as the two versions' own sentences side by side, with their offsets and a link to each place,
+the differing words struck in the old and underlined in the new. Nothing is paraphrased, so a difference cannot be
+invented, and each side can be quoted, checked and receipted like any quote. It is the "what changed" half only; whether a
+change is acceptable is left to the reader or to their own AI tool, which can call it over MCP (`compare_versions`, with
+the plugin's `what-changed` skill). It is a page in the app and the live app (linked from an outdated document's reader),
+a command (`cited-answers changes OLD [--to NEW]`) and a page per superseded sample on the Pages site. The live app
+refuses a section of more than 2,000 sentences in one version, since the matching is quadratic in the worst case.
+
+**Still open.** Moved or renumbered text is not followed: it shows as removed in one place and added in another. A change
+of a single word inside a long sentence marks the word but does not say what it means; there is no model-written summary of
+each change (every claim quoting both versions was the design's second step, left out so the page can never be wrong).
+Tracked changes inside a Word file are not read (they are left out of the text, as in section 6). Contradictions between
+two current documents are not looked for.
+

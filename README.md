@@ -19,6 +19,7 @@ See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own
 - Check a draft: every quotation in a brief, report or AI answer found word for word in the documents or flagged with the closest text and the words that differ, in code, with no model and no key ([Check a draft](#check-a-draft)).
 - A questionnaire mode: a CSV or Excel file of questions in, a spreadsheet of checked answers out, with "not covered" rows, every quote's place, an estimate before it starts and a spending cap ([Questionnaire](#questionnaire)).
 - A receipt for every answer and draft check, with each quote's place and each document's SHA-256, that `cited-answers verify` re-checks against anyone's copy of the documents ([A receipt anyone can re-check](#a-receipt-anyone-can-re-check)).
+- What changed between two versions of a document (one that names its replacement, or any two), found in code with no model: sections matched by heading, each change shown as the two versions' own sentences, side by side ([What changed between versions](#what-changed-between-versions)).
 - Inside your own AI tool: an MCP server and a Claude Code plugin whose `search` and `verify_quotes` need no model, so Claude Code, Codex, Cursor or Gemini CLI writes the answer on your own plan and cited-answers proves its quotes ([Use it with your own AI tool](#use-it-with-your-own-ai-tool)).
 - A hosted version for strangers (`PUBLIC_MODE=1`): their own documents and their own Anthropic API key, in a session that is deleted after 30 minutes idle, with limits and hardening for a small shared server ([The live app](#the-live-app)).
 
@@ -97,6 +98,7 @@ uv run cited-answers ask "What does error E-23 mean on the standing desk?"   # n
 | `/documents` | The documents the user may read, their status (current, draft, archived, superseded), who can read them and passage counts; with uploads on, a form to add `.md` and `.txt` files (up to 2 MB each) and PDFs with a text layer (up to 20 MB), indexed at once, that asks for the upload token |
 | `/documents/{name}?from=&to=` | One document, with the characters from `from` to `to` marked (where a quote's link lands); an out-of-date one says so at the top |
 | `/scores` | The experiment grid as an agate table |
+| `/changes/{name}?to=` | What changed from an outdated document to the one that replaces it (or `to`), side by side; linked from the outdated document's reader |
 | `/check` | Check a draft: paste it or choose its file (.txt, .md, .html, .pdf); every quotation found or flagged |
 | `/questionnaire` | A .csv or .xlsx of questions answered into an .xlsx download, under a cap |
 | `POST /api/check` | `{"draft": "..."}` in, the check as JSON out |
@@ -182,6 +184,24 @@ A quote from a PDF links to its place in the text extracted from it, and also "o
 | `/documents/{name}/pdf?from=&to=` | The original PDF's page with the quote marked |
 | `/documents/{name}/file` | The PDF itself, inline, for PDF.js; only one the user may read |
 
+## What changed between versions
+
+A policy is replaced by version 4, a contract by its revision, and someone asks "what is different?". Word's compare has no AI, and the tools that explain a change are paid and legal-only; a model asked to summarise two versions can invent a difference. Here a document that names its replacement (`superseded_by` in its front matter, see [Documents declare their status](#departures-from-the-design)) can be compared with it, in code, with no model and no key.
+
+![What changed: the 2024 leave policy and its replacement, each change as the two versions' own sentences, the old words struck and the new ones underlined](docs/changes.png)
+
+- **Sections are matched by heading,** without the document's title, so "Annual leave > Carrying over" in one version meets the same heading in the other even if the title was renamed. A section in only one version is "new" or "removed" whole; the text before the first heading is the introduction. A PDF's pages are its sections.
+- **Inside a section, sentence by sentence** (case and spacing ignored): a sentence is changed (old and new side by side, the words that differ struck in the old and underlined in the new), added or removed. Unchanged sentences are counted, not shown. A table row is a line, so tables compare row by row.
+- **Every line is one of the two versions' own words,** with its character offsets and a link to its place in that document, so it can be quoted, checked and receipted like any quote. Nothing is paraphrased, so nothing can be invented.
+- **What it does not do:** it does not follow moved text (a sentence moved to another section is "removed" there and "added" here), and it does not say whether a change matters. Your own AI tool can read the result and say what it makes of it, with both sides quoted.
+
+```sh
+uv run cited-answers changes leave-policy-2024.md --corpus ~/policies          # against the one it names in superseded_by
+uv run cited-answers changes offer-v1.docx --to offer-v2.docx --corpus ~/deals --json
+```
+
+Where it runs: the **what changed** link beside the out-of-date notice in the reader (`/changes/{name}`, in the app and the live app, where it compares the session's documents), the commands above (exit 2 when the document names no replacement and `--to` is not given), the MCP tool `compare_versions` with the plugin's `/cited-answers:what-changed` skill, and a page per superseded sample document on the Pages site: [changes/leave-policy-2024.html](https://gb369rtl.github.io/cited-answers/changes/leave-policy-2024.html). In the live app a section of more than 2,000 sentences in one version is refused with a sentence that says to use the command line, because matching sentences is quadratic in the worst case; a very large change is shown plain rather than word by word. The command line has no limit.
+
 ## Use it with your own AI tool
 
 cited-answers runs inside the AI tool you already use, as an MCP server: your own client (Claude Code, Codex, Cursor, Gemini CLI, Antigravity) does the reasoning on your own plan, and cited-answers does the part that must not be left to a model, finding every quote in your documents in code. Nothing here needs an account with us or a key of ours.
@@ -191,6 +211,7 @@ cited-answers runs inside the AI tool you already use, as an MCP server: your ow
 | `search` | The passages that answer a question (search by meaning and by words, current versions first), each with its `passage_id`, document, section, page and character offsets | none |
 | `verify_quotes` | Each quote found in your documents (exactly, after normalising quotes, dashes and spaces, or as a 95%+ close match), with its document, section, page and offsets; or **not found**, with the closest text the documents do contain. Give a `passage_id` and the quote must be in that passage | none |
 | `ask` | A whole checked answer, or "not covered": the same pipeline as the web app | the one you configure (`CITED_ANSWERS_ANSWERER` and its key, billed to you); with none, the no-model stand-in, which says so |
+| `compare_versions` | What changed between an outdated document and the one that replaces it (or any two): each change as the two versions' own sentences with their offsets, found in code | none |
 | `add_documents`, `list_documents` | Index more files or folders during a session; what is indexed, what could not be read and why | none |
 
 The usual loop for a coding agent: `search`, write the answer with quotes copied from the passages, then `verify_quotes` on its own draft, and fix or drop whatever is not found. The plugin's skill (`/cited-answers:answer`) teaches exactly that.
@@ -255,12 +276,13 @@ CITED_ANSWERS_ANSWERER=local:qwen3:8b CITED_ANSWERS_JUDGE=local:qwen3:8b uv run 
 uv run cited-answers score --answerer local:qwen3:8b --judge local:qwen3:8b --out results/local-qwen3.json   # then gate it
 ```
 
-**From a terminal**, the same three jobs over any folder (read recursively), as text or `--json`:
+**From a terminal**, the same jobs over any folder (read recursively), as text or `--json`:
 
 ```sh
 uv run cited-answers search "How long must passwords be?" --corpus ~/policies
 uv run cited-answers check --corpus ~/policies --quote "Passwords must be at least 14 characters long"   # exit 1 if any quote is not found
 uv run cited-answers ask "How long must passwords be?" --corpus ~/policies --json
+uv run cited-answers changes leave-policy-2024.md --corpus ~/policies    # what changed in the version that replaced it; no model
 uv run cited-answers mcp --corpus ~/policies    # the MCP server, as cited-answers-mcp
 ```
 
@@ -389,7 +411,8 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 5. Choose the model: Claude Haiku 5.5 (`claude-haiku-5-5`, the default), Sonnet 5.5 or Opus 5.5. Claude Haiku 5.5 checks each sentence against its quote, and a sentence it rejects is removed. The page shows the estimated cost of a question before it is asked, the spend on their key in tokens and dollars while it runs and after, and a cap per question (default $0.50): a question stops before any call that could take it past the cap.
 6. Upload up to five of their own documents (PDF with a text layer, plain text, Markdown or HTML), with or without a key, watch them being read and embedded, and ask about them (Claude on their key, or the labelled stand-in) or check a draft against them. Each quote opens its marked place in their document.
 7. Download a receipt of any answer or draft check (JSON, or a page holding it) to keep or share it: the session is deleted, the receipt is not, and anyone with the documents can re-check it.
-8. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
+8. See what changed from an outdated document to the one that replaces it (`/changes/{name}`), among their session's documents, with no key.
+9. End the session, which deletes their documents at once. Otherwise they are deleted after 30 minutes idle, or when the server stops; the next page says so plainly.
 
 **The visitor's key.** The browser keeps it in `sessionStorage` (this tab only; never `localStorage` or a cookie) and sends it in the `X-Anthropic-Key` header of the page's own requests, never in a URL. The server holds it for that request: it builds an Anthropic client for the run with that key and the Anthropic API as its only address, closes it after, and never writes the key to a file, a log, an error or a response. At start it removes its own `ANTHROPIC_*` variables and other provider keys from its environment, so no visitor's request can ever use them, and a log filter strips anything shaped like a key as a last guard. `test_the_key_is_never_written_anywhere` drives a whole session with a fake `sk-ant-test-...` key against a fake Anthropic API ([tests/fake_anthropic.py](tests/fake_anthropic.py)) and finds it in no log, file, response or built page, and in no request to the API except its authorization header.
 
@@ -402,6 +425,7 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | A question | 500 characters; its model calls stop after 90 seconds; the visitor's cap, $0.01 to $5.00 |
 | A draft to check | 100,000 characters (about 30 pages), or a file up to 2 MB; one run of the hourly ten |
 | A questionnaire | 25 questions, a file up to 1 MB; 3 an hour from one address, each one run of the ten; its model calls stop after 5 minutes; the visitor's cap for the whole run, $0.01 to $5.00 (default $1.00) |
+| What changed | a section of up to 2,000 sentences in each version; a larger one is refused with the command-line alternative |
 | Key checks | 20 an hour from one address |
 | Sessions | end after 30 minutes idle, and everything the visitor gave is deleted then; at most 25 hold documents at once |
 
@@ -427,15 +451,17 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | 2026-12-01, peak in one session: five files at the limits (two PDFs full of images, Markdown, HTML and text; 7.1 MB, about 247,000 characters) uploaded with no key and embedded, a question, and a 30,000-character draft checked (`docker stats` as it streams) | 468 MiB |
 | 2026-12-01, the same as the kernel counts it (`memory.peak`) | 492 MB |
 | 2026-12-01, the same session plus a 25-question questionnaire answered by the stand-in, on a fresh container: idle, peak (`docker stats`), `memory.peak` | 261 MiB, 413 MiB, 463 MB |
-
 | 2026-12-01, with Word and Excel files in place of Markdown and text (two PDFs, a `.docx` with prose and a 120-row table, HTML and a two-sheet `.xlsx`; 7.2 MB), a question, a draft check and the 25-question questionnaire (`--office`), two fresh containers: idle, peak (`docker stats`), `memory.peak` | 261 MiB, 416 and 425 MiB, 516 and 482 MB |
-
-Before embedding was batched by characters, the same Office session peaked at 538 MiB (566 MB as the kernel counts it): a table kept whole makes a passage up to three times as long. Two runs of the same session peaked 55 MiB apart (`docker stats` samples about twice a second, and the uploads' parsing and embedding dominate), so read the highest, 468 MiB (memory.peak at most 516 MB), as the peak: under the 600 MB target.
+| 2026-12-05, with what changed: the same session plus a 25-question questionnaire on a fresh container: idle, peak (`docker stats`), `memory.peak` | 262 MiB, 433 MiB, 455 MB |
+| 2026-12-05, the same, then a second session holding two versions of a policy, each one section of the same sentence 2,000 times (the most the live app compares, and the slowest case for matching), compared, and one sentence over refused: idle, peak, `memory.peak` | 261 MiB, 492 MiB, 516 MB |
+| 2026-12-05, the comparison alone, in a container already holding those two uploaded documents: before, and after three comparisons at the cap (`docker stats`) | 344 MiB, 345 MiB |
 | Cold start, `docker start` to `/healthz` 200, with no network (three starts) | 4.8 to 7.7 s |
 | Image | 810 MB on disk, 212 MB compressed |
 | On arm64: GitHub's `ubuntu-24.04-arm` runner, the CI job of 2026-11-30, `docker run` with no network to `/healthz` 200 | 3 s |
 | On arm64: memory after start and one stand-in question (`docker stats`) | 207 MiB |
 | On arm64: image | 533 MB |
+
+Before embedding was batched by characters, the same Office session peaked at 538 MiB (566 MB as the kernel counts it): a table kept whole makes a passage up to three times as long. Two runs of the same session peaked 55 MiB apart (`docker stats` samples about twice a second, and the uploads' parsing and embedding dominate), so read the highest, 492 MiB (memory.peak at most 516 MB, the session with what changed's second set of uploads on top), as the peak: under the 600 MB target. Comparing two versions adds nothing measurable: the container held 344 MiB before three comparisons at the cap and 345 MiB after. How long a comparison at the cap takes is not measured yet (shared machine).
 
 **Deploying it** (nothing but `PUBLIC_MODE=1` is needed; there is no key to set):
 
@@ -464,6 +490,7 @@ The app keeps nothing on disk and needs no volume, so it can be stopped at any m
 |---|---|
 | `/` | The question box, the answer, "Who answers" (the key, the model, the cap and the estimated cost) and "Which documents" (the samples, or the visitor's, and the upload); without JavaScript, `/?q=` gets the stand-in on the sample documents |
 | `/documents`, `/documents/{name}?from=&to=` | The session's documents, and one of them with a quote marked |
+| `/changes/{name}?to=` | What changed between two of the session's documents, in code, with no key |
 | `/check`, `POST /check` | Check a draft against the session's documents, with no key; a plain form, so it works without JavaScript |
 | `/questionnaire`, `POST /api/questionnaire/preview`, `POST /api/questionnaire` | A questions file: its questions and estimate first, then the rows as they are answered, streamed, then the .xlsx and .csv in the last event |
 | `POST /api/key` | Checks the key in `X-Anthropic-Key` with Anthropic's model list |
@@ -519,7 +546,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 226 tests, about twenty-five seconds
+uv run pytest     # 236 tests, about thirty seconds
 python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
@@ -538,7 +565,8 @@ src/cited_answers/
   gate.py, gate.yaml  the gate and its limits              cli.py      ask, search, check, score, gate, experiments, serve, replay, mcp
   library.py          folders read recursively, inside their roots, for the command line and the MCP server
   verify.py           a quote found anywhere in the documents, or flagged with the closest text
-  mcp_server.py       the MCP server: search, verify_quotes, check_draft, ask, add_documents, list_documents
+  mcp_server.py       the MCP server: search, verify_quotes, check_draft, compare_versions, ask, add_documents, list_documents
+  versions.py         what changed between two versions: sections matched by heading, sentences compared in code
   draft.py            a draft's quotations and citations, each found or flagged
   questionnaire.py    a spreadsheet of questions read, answered row by row under a cap, written back
   receipt.py          receipts of answers and draft checks, and verify: every quote re-checked against a folder
@@ -549,7 +577,7 @@ src/cited_answers/
   static/live.js      the live page's script
   static/pdfquote.js  a checked quote drawn on its PDF page (PDF.js, vendored in static/pdfjs)
 replay/data/          the recorded runs the replay renders; replay/live.json, the live app's address
-plugins/cited-answers/  the Claude Code plugin (the MCP server and the answer skill); .claude-plugin/marketplace.json lists it
+plugins/cited-answers/  the Claude Code plugin (the MCP server and the answer, check-draft and what-changed skills); .claude-plugin/marketplace.json lists it
 tests/                the pipeline, the gate, the pages and uploads, status, permissions, PDFs, the replay, the live app
                       (with fake_anthropic.py, a fake Anthropic API, and fake_openai.py, a fake local model server)
 Dockerfile, compose.yaml, compose.postgres.yaml, .env.example
@@ -587,3 +615,4 @@ docs/                 the screenshots, and the research on user problems (user-p
 25. **Receipts.** The design's answers lived on a page. People want an audit trail they can keep and show (law firms buy one), and the live app deletes a session after 30 minutes idle, so every answer and draft check can be downloaded as a receipt that records each quote's place and each document's SHA-256, and `cited-answers verify` re-checks it against anyone's copy of the documents. Documents now keep the SHA-256 of their whole file and the name of the extractor, which the receipt needs.
 26. **Word, Excel and CSV, with tables kept whole.** The design read text documents only, and PDFs were added later. Office files are what most teams hold, and users of other tools report that tables are where parsing fails, so `.docx`, `.xlsx` and `.csv` are read with their headings and tables, each table as rows that splitting keeps in one passage when it fits in three, cutting between rows (and naming the columns) when it does not. Word is parsed with the standard library and defusedxml rather than python-docx, to keep the image small and to control the limits on a hostile file.
 27. **Local and compatible models.** The vendored agentllm (now at `244e241`) adds `local:<model>` and `compat:<model>`, so a user can answer, run questionnaires and score the gate with a model on their own server at no API cost; the server and the model are checked before a run and named plainly when missing. The live app still offers only Claude on the visitor's own key, since a hosted app cannot reach a visitor's machine.
+28. **"What changed" between versions.** The design stopped at telling a reader that a document was out of date. The next question is what is different in the one that replaced it, and the paid tools that answer it are legal-only (Harvey, Spellbook) while Word's compare has no AI. A model asked to summarise two versions can invent a difference, so this one has no model: sections are matched by heading, sentences compared with difflib, and every change is the two versions' own words with offsets, struck and underlined for the differing words. Moved text is not followed (it shows as removed and added), and "is the change acceptable" is left to the reader or their own AI tool. The live app caps a section at 2,000 sentences, since matching is quadratic in the worst case (a section that is one sentence repeated); how long a comparison at the cap takes is not measured yet (shared machine).

@@ -39,7 +39,7 @@ from .pipeline import CORPUS, Reply
 from .quotes import locate
 from .score import load_questions
 from .search import SearchSettings, search
-from .web import (STATIC, Links, answer_page, ask_form, document_body, documents_table, draft_form, draft_report_html, e,
+from .web import (STATIC, Links, answer_page, ask_form, changes_body, document_body, documents_table, draft_form, draft_report_html, e,
                   engines_line, nice_date, scores_page, shell)
 
 DATA = Path("replay/data")
@@ -97,6 +97,9 @@ class SiteLinks(Links):
 
     def questionnaire(self) -> str:
         return f"{self.root}questionnaire.html"
+
+    def changes(self, name: str) -> str:
+        return f"{self.root}changes/{self.site.slugs[name]}.html"
 
 
 @dataclass
@@ -277,6 +280,16 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
                                                                           f"stand-in when this site was built (no model), "
                                                                           f"{BAND}."), pages)
 
+    from .versions import compare_json, newer_of
+
+    for name, d in documents.items():  # what changed, for each document that names the one replacing it: no model
+        newer = newer_of(d, documents)
+        if newer is not None:
+            deep = site.links(1)
+            _write(out / "changes" / f"{slugs[name]}.html",
+                   page(f"What changed: {d.title}", changes_body(compare_json(d, newer), d, newer, deep), deep,
+                        f"A comparison of two versions computed in code when this site was built (no model), {BAND}."), pages)
+
     _write(out / "index.html", page("Cited Answers: recorded runs, replayed", landing(site, items, questions, rows, off, live),
                                     site.links(0), band_site), pages)
 
@@ -376,7 +389,9 @@ def own_tool(repo: str) -> str:
             f'<p>Run it inside the agent you already use. Your own Claude Code, Codex, Cursor or Gemini CLI writes the answer '
             f'on your own plan; cited-answers\' MCP tools find every quote in your documents in code, with no model and no '
             f'key: <code>search</code> for passages, <code>verify_quotes</code> for any quote, including your agent\'s own '
-            f'draft, and <code>ask</code> for a checked answer or "not covered" with a model you choose.</p>'
+            f'draft, <code>compare_versions</code> for what changed between a policy and the one that replaced it (<a '
+            f'href="changes/leave-policy-2024.html">a sample</a>), and <code>ask</code> for a checked answer or "not covered" with a '
+            f'model you choose.</p>'
             f'<p class="hint">Claude Code, as a plugin with a skill that teaches the loop:</p>'
             f'<pre><code>/plugin marketplace add gb369rtl/cited-answers\n/plugin install cited-answers@cited-answers</code></pre>'
             f'<p class="hint">Any MCP client, as a stdio server (no install step; <code>uv</code> fetches it):</p>'

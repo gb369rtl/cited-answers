@@ -70,6 +70,8 @@ def test_every_page_says_it_is_a_recorded_run_replayed_not_live(site):
             assert band.startswith("A check of the sample draft") and "(no model)" in band and BAND in band, p
         elif p.name == "questionnaire.html":  # the stand-in's answers, made when the site was built, labelled so
             assert band.startswith("Sample questions answered by the no-model stand-in") and "(no model)" in band, p
+        elif p.parent.name == "changes":  # two versions compared in code when the site was built
+            assert band.startswith("A comparison of two versions") and "(no model)" in band and BAND in band, p
         else:
             assert band.startswith("Recorded run") and BAND in band and "Claude Opus 5.5" in band, p
         assert text.index('<p class="replay">') < text.index('<header class="mast">'), p
@@ -234,6 +236,8 @@ def test_the_landing_page_shows_how_to_use_it_from_your_own_ai_tool(site):
     assert "cited-answers-mcp" in part and "verify_quotes" in part and "no model" in part
     assert "#use-it-with-your-own-ai-tool" in part and "Codex" in part and "Cursor" in part and "Gemini" in part
     assert "local:qwen3:8b" in part and "no API cost" in part
+    assert "compare_versions" in part and '<a href="changes/leave-policy-2024.html">' in part  # what changed, with a sample
+    assert (site / "changes" / "leave-policy-2024.html").exists()
     assert page.index('id="run"') < page.index('id="own-tool"')
 
 
@@ -256,3 +260,11 @@ def test_the_questionnaire_page_offers_the_sample_questions_and_the_answers_spre
     assert head[:3] == ["ID", "Section", "Question"] and "Answer" in head and "Covered" in head
     covered = {r[0]: r[head.index("Covered")] for r in wb["Answers"].iter_rows(min_row=2, values_only=True)}
     assert covered["SEC-1"] == "yes" and covered["OPS-3"] == "no"
+
+
+def test_the_archived_policy_links_to_what_changed_in_its_replacement(site):
+    reader = (site / "documents" / "leave-policy-2024.html").read_text(encoding="utf-8")
+    assert '<a href="../changes/leave-policy-2024.html">what changed</a>' in reader
+    page = (site / "changes" / "leave-policy-2024.html").read_text(encoding="utf-8")
+    assert "<del>25</del>" in page and "<ins>27</ins>" in page and "<del>three</del>" in page and "<ins>five</ins>" in page
+    assert "New section</b> Annual leave &gt; Booking leave" in page and "no model" in page

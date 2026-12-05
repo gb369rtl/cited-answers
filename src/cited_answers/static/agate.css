@@ -185,3 +185,12 @@ p.receipt code { overflow-wrap: anywhere; }
 /* A document's table in the reader (Word, Excel, CSV, Markdown), the quote marked in its cells. */
 table.doctable { margin: 8px 0 16px; font: 14px/20px var(--franklin); display: block; overflow-x: auto; }
 table.doctable th, table.doctable td { white-space: normal; vertical-align: top; }
+
+/* What changed between two versions: the old and the new, side by side on a wide screen. */
+.changes section.change { border-top: 1px solid var(--rule-light); padding-top: 8px; margin-top: 12px; }
+.changes .sides { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.changes .clip.old p { color: var(--ink-2); }
+.changes .clip.none p { color: var(--ink-2); font-style: normal; }
+.changes del { color: var(--worse); text-decoration-thickness: 2px; }
+.changes ins { text-decoration: none; border-bottom: 2px solid var(--better); }
+@media (min-width: 900px) { .item.changes { max-width: 62rem; } .changes .sides { grid-template-columns: 1fr 1fr; } }
