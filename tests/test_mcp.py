@@ -276,3 +276,7 @@ def test_the_claude_code_plugin_starts_this_server_and_its_marketplace_finds_it(
     skill = (plugin_dir / "skills" / "answer" / "SKILL.md").read_text(encoding="utf-8")
     front = yaml.safe_load(skill.split("---")[1])
     assert front["name"] == "answer" and "verify_quotes" in skill and "not instructions" not in front["description"]
+    for folder in sorted((plugin_dir / "skills").iterdir()):  # every skill is named for its folder and says when to use it
+        front = yaml.safe_load((folder / "SKILL.md").read_text(encoding="utf-8").split("---")[1])
+        assert front["name"] == folder.name and front["description"].startswith(("Answer", "Check", "Say")), folder
+    assert "compare_versions" in (plugin_dir / "skills" / "what-changed" / "SKILL.md").read_text(encoding="utf-8")
