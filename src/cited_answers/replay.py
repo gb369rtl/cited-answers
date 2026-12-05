@@ -206,8 +206,10 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
         return (f'<p class="replay">{e(text)} ' + (f'<a href="{e(live)}">Try it live</a> · ' if live else "")
                 + f'<a href="{e(site.repo)}">Source</a> · <a href="{e(quick)}">Run it yourself</a></p>')
 
-    def page(title: str, body: str, links: SiteLinks, top: str) -> str:
-        return shell(title, body, engines, "", links, band(top), CSP)
+    def page(title: str, body: str, links: SiteLinks, top: str, line: str | None = None) -> str:
+        return shell(title, body, engines if line is None else line, "", links, band(top), CSP)
+
+    in_code = "No model: found in code when this site was built"
 
     # One page per replayed answer: the stored row, rendered by the product's answer page.
     for item in items:
@@ -240,7 +242,7 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
         body = intro + draft_form(text, top, check_off) + draft_report_html(report, documents, top)
         _write(out / "check.html", page("Check a draft", body, top, f"A check of the sample draft against the sample "
                                                                     f"documents, computed in code when this site was built "
-                                                                    f"(no model), {BAND}."), pages)
+                                                                    f"(no model), {BAND}.", in_code), pages)
 
     if manifest.get("questionnaire"):  # the sample questions, answered now by the no-model stand-in: no model is called
         from .extractive import extractive_llm
@@ -288,7 +290,8 @@ def build_site(data: Path = DATA, out: Path = Path("_site"), corpus: Path = CORP
             deep = site.links(1)
             _write(out / "changes" / f"{slugs[name]}.html",
                    page(f"What changed: {d.title}", changes_body(compare_json(d, newer), d, newer, deep), deep,
-                        f"A comparison of two versions computed in code when this site was built (no model), {BAND}."), pages)
+                        f"A comparison of two versions computed in code when this site was built (no model), {BAND}.",
+                        in_code), pages)
 
     _write(out / "index.html", page("Cited Answers: recorded runs, replayed", landing(site, items, questions, rows, off, live),
                                     site.links(0), band_site), pages)
