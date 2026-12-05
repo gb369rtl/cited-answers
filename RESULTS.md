@@ -278,6 +278,7 @@ These are behaviours, shown by tests (`uv run pytest`) rather than measured as r
 - **Word, Excel, CSV and table questions.** They are read and tested (`tests/test_office.py`), but no question in the set is about one.
 - **The draft check, the questionnaire and receipts on real material.** They are tested on invented drafts, questions and documents; how many fabricated quotations they catch in real briefs is not measured.
 - **The live app's start-up with these features** (shared machine; the arm64 CI job prints it).
+- **How long "what changed" takes at the live app's cap** (a section of 2,000 sentences in each version): not measured yet (shared machine). Its memory is measured (README, [The live app](README.md#the-live-app)): nothing added. Whether it finds every difference in real revised contracts or policies is also not measured: it is tested on the sample 2024 and 2026 leave policies and on invented pairs (`tests/test_versions.py`), not scored against a hand-made list of differences.
 
 - **PDF questions.** PDFs are read and tested (`tests/test_pdf.py`), but no question in the set is about a PDF.
 - **The other providers' answerers** (Gemini, OpenAI, OpenRouter) need their keys; only Claude Opus 5.5 has answered.
