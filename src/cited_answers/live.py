@@ -81,6 +81,7 @@ class Limits:
     max_sessions_with_documents: int = 25
     max_draft_chars: int = 100_000  # a draft to check, about 30 pages
     max_draft_bytes: int = 2_000_000  # its file
+    max_compare_sentences: int = 2_000  # in one section of one version, when comparing two versions (a quadratic job)
     max_questionnaire_rows: int = 25  # questions in one questionnaire
     max_questionnaire_bytes: int = 1_000_000  # its file
     questionnaire_seconds: int = 300  # a questionnaire's model calls stop being made after this
@@ -1138,6 +1139,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
     @api.get("/changes/{name}", response_class=HTMLResponse)
     def changes(request: Request, name: str, to: str = Query("", max_length=200)) -> HTMLResponse:
         """What changed from an outdated document to the one that replaces it, among the session's documents."""
+        from .versions import TooLarge as TooLargeToCompare
         from .versions import compare_json
 
         s, ended, new_cookie = session_of(request)
@@ -1149,8 +1151,14 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             r = page("Not found", f'<article class="item"><h1>Not found</h1><p>{e(why)}</p></article>', request, s, new_cookie)
             r.status_code = 404
             return r
-        return page(f"What changed: {old.title}", changes_body(compare_json(old, newer), old, newer, LIVE_LINKS), request, s,
-                    new_cookie)
+        try:
+            cmp = compare_json(old, newer, limits.max_compare_sentences)
+        except TooLargeToCompare as exc:
+            r = page("Too large to compare", f'<article class="item"><h1>Too large to compare</h1><p>{e(str(exc))}</p></article>',
+                     request, s, new_cookie)
+            r.status_code = 413
+            return r
+        return page(f"What changed: {old.title}", changes_body(cmp, old, newer, LIVE_LINKS), request, s, new_cookie)
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores(request: Request) -> HTMLResponse:

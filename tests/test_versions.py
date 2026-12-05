@@ -13,11 +13,11 @@ from mcp import Client  # imported here, not under capsys: the stdio client bind
 
 from cited_answers.cli import Settings, main
 from cited_answers.ingest import Document, read_documents, text_document
-from cited_answers.live import live_app
+from cited_answers.live import Limits, live_app
 from cited_answers.mcp_server import build_server
 from cited_answers.pipeline import CORPUS
-from cited_answers.versions import compare, compare_json, sections
-from cited_answers.web import app
+from cited_answers.versions import TooLarge, compare, compare_json, sections
+from cited_answers.web import app, changes_body
 
 
 @pytest.fixture(scope="module")
@@ -84,3 +84,32 @@ def test_the_live_app_compares_the_sessions_documents(tmp_path):
     r = c.get("/changes/leave-policy-2024.md")
     assert r.status_code == 200 and "<ins>27</ins>" in r.text and r.headers["content-security-policy"].startswith("default-src")
     assert c.get("/changes/nope.md").status_code == 404
+
+
+def test_a_section_with_too_many_sentences_is_refused_not_worked_on_forever():
+    """Comparing is quadratic in the worst case (a section of the same sentence repeated), so a caller that holds a
+    stranger's documents can cap a section's sentences; the cap names the section and what to do."""
+    a = text_document("a.md", "# Policy\n\n## Notes\n\n" + "Same line. " * 40)
+    b = text_document("b.md", "# Policy\n\n## Notes\n\n" + "Same line. " * 39 + "Other line.")
+    with pytest.raises(TooLarge, match="Notes.*more than 30 sentences"):
+        compare(a, b, max_sentences=30)
+    assert compare(a, b, max_sentences=40)[0]  # at the cap it still compares
+    assert compare(a, b)[0]  # no cap on your own machine
+
+
+def test_the_live_app_refuses_a_section_over_its_cap_and_says_how_to_compare_it_anyway(tmp_path):
+    c = TestClient(live_app(Settings(embedder="hashing", rerank="none"), tmp_path, sweep_every=None,
+                            limits=Limits(max_compare_sentences=1), anthropic_url="http://127.0.0.1:9"),
+                   client=("203.0.113.61", 50000))
+    r = c.get("/changes/leave-policy-2024.md")
+    assert r.status_code == 413 and "more than 1 sentence" in r.text and "cited-answers changes" in r.text
+
+
+def test_a_huge_change_is_shown_plain_rather_than_word_diffed():
+    """The word-by-word marking is quadratic too: past a size it is skipped, and the words are still the version's own."""
+    old = text_document("o.md", "# P\n\n## S\n\n" + "word " * 3000 + "end.")
+    new = text_document("n.md", "# P\n\n## S\n\n" + "word " * 2999 + "other.")
+    html = changes_body(compare_json(old, new), old, new)
+    assert "<del>" not in html and "<ins>" not in html and "end." in html and "other." in html
+    small_old, small_new = text_document("o.md", "# P\n\n## S\n\nUp to 3 days."), text_document("n.md", "# P\n\n## S\n\nUp to 5 days.")
+    assert "<del>3</del>" in changes_body(compare_json(small_old, small_new), small_old, small_new)

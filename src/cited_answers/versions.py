@@ -12,6 +12,10 @@ their offsets, so each side links to its place and quotes itself.
 
 Moved text is not followed: a sentence moved to another section is "removed" there and "added" here. Tables (Word,
 Excel, CSV) are compared row by row, since a row is a line.
+
+Comparing a section is quadratic in the worst case (a section that is one sentence repeated thousands of times), so a
+caller that holds a stranger's documents passes `max_sentences`; a section over it raises TooLarge, naming the section.
+On your own machine there is no cap.
 """
 
 from __future__ import annotations
@@ -22,6 +26,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .ingest import HEADING, Document
+
+class TooLarge(ValueError):
+    """A section has more sentences than the caller allows to be compared; the message says which and what to do."""
+
 
 SENTENCE = re.compile(r"[^\n.!?]+(?:[.!?]+(?=\s|$)|$)|[^\n]+", re.MULTILINE)
 
@@ -87,8 +95,9 @@ def _key(p: Piece) -> str:
     return re.sub(r"\s+", " ", p.text.lower()).strip()
 
 
-def compare(old: Document, new: Document) -> tuple[list[Change], int]:
-    """The changes from `old` to `new`, in the new version's order, and how many sentences stayed the same."""
+def compare(old: Document, new: Document, max_sentences: int | None = None) -> tuple[list[Change], int]:
+    """The changes from `old` to `new`, in the new version's order, and how many sentences stayed the same. With
+    `max_sentences`, a section of both versions that has more sentences than that in either raises TooLarge."""
     a, b = sections(old), sections(new)
     order = list(b)
     for i, k in enumerate(a):  # a section only the old version has goes where it was, among its neighbours
@@ -110,6 +119,10 @@ def compare(old: Document, new: Document) -> tuple[list[Change], int]:
             continue
         shown = b[k][0] if k else ""
         x, y = pieces(old.text, a[k][1], a[k][2]), pieces(new.text, b[k][1], b[k][2])
+        if max_sentences is not None and max(len(x), len(y)) > max_sentences:
+            raise TooLarge(f"The section \u201c{shown or 'Introduction'}\u201d has more than {max_sentences} "
+                           f"sentence{'' if max_sentences == 1 else 's'} in one of the versions, which is more than this server "
+                           f"compares. Compare these two versions on your own machine with `cited-answers changes` (no limit).")
         for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=[_key(p) for p in x], b=[_key(p) for p in y],
                                                           autojunk=False).get_opcodes():
             if op == "equal":
@@ -123,8 +136,8 @@ def compare(old: Document, new: Document) -> tuple[list[Change], int]:
     return changes, same
 
 
-def compare_json(old: Document, new: Document) -> dict[str, Any]:
-    changes, same = compare(old, new)
+def compare_json(old: Document, new: Document, max_sentences: int | None = None) -> dict[str, Any]:
+    changes, same = compare(old, new, max_sentences)
     return {"old": {"document": old.name, "title": old.title, "status": old.meta.label, "effective": old.meta.effective},
             "new": {"document": new.name, "title": new.title, "status": new.meta.label, "effective": new.meta.effective},
             "changes": [c.as_dict() for c in changes], "unchanged_sentences": same,

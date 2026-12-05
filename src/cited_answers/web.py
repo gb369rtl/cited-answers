@@ -526,6 +526,7 @@ def pdf_view_body(d, start: int, end: int, file_url: str, links: Links = LINKS) 
             f'linked above.</p></noscript></div></article>')
 
 
+MARK_WORDS = 250_000  # the most (words in the old side x words in the new side) that are marked word by word
 CHANGE_KINDS = {"changed": "Changed", "added": "Added", "removed": "Removed", "section added": "New section",
                 "section removed": "Section removed"}
 
@@ -539,6 +540,8 @@ def changes_body(cmp: dict, old, new, links: Links = LINKS) -> str:
         """`mine` word by word, its words that `theirs` lacks struck (old) or underlined (new); case and punctuation
         are ignored in the comparison, and every word shown is this version's own."""
         a, b = mine.split(), theirs.split()
+        if len(a) * len(b) > MARK_WORDS:  # word-by-word matching is quadratic: a very large change is shown plain
+            return e(mine)
 
         def key(w: str) -> str:
             return re.sub(r"[^\w]", "", w.lower())
