@@ -236,6 +236,8 @@ def test_the_landing_page_shows_how_to_use_it_from_your_own_ai_tool(site):
     assert "cited-answers-mcp" in part and "verify_quotes" in part and "no model" in part
     assert "#use-it-with-your-own-ai-tool" in part and "Codex" in part and "Cursor" in part and "Gemini" in part
     assert "local:qwen3:8b" in part and "no API cost" in part
+    assert "compare_versions" in part and '<a href="changes/leave-policy-2024.html">' in part  # what changed, with a sample
+    assert (site / "changes" / "leave-policy-2024.html").exists()
     assert page.index('id="run"') < page.index('id="own-tool"')
 
 
