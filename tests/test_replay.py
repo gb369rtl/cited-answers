@@ -268,3 +268,6 @@ def test_the_archived_policy_links_to_what_changed_in_its_replacement(site):
     page = (site / "changes" / "leave-policy-2024.html").read_text(encoding="utf-8")
     assert "<del>25</del>" in page and "<ins>27</ins>" in page and "<del>three</del>" in page and "<ins>five</ins>" in page
     assert "New section</b> Annual leave &gt; Booking leave" in page and "no model" in page
+    for name in ("changes/leave-policy-2024.html", "check.html"):  # pages no model made must not name the site's answerer
+        text = (site / name).read_text(encoding="utf-8")
+        assert "Answers by" not in text and "No model: found in code" in text, name
