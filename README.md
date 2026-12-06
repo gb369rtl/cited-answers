@@ -2,7 +2,7 @@
 
 Question answering over a set of documents. Every sentence of an answer quotes the passage it rests on, and code checks that each quote is really there and supports the sentence. The system says so plainly when the documents do not cover a question. The quality of the search is measured on every change, never assumed.
 
-See it: https://gb369rtl.github.io/cited-answers/: **try it live** with your own documents and Anthropic API key (or, with no key, a labelled stand-in on the sample documents), or see recorded runs, replayed.
+See it: https://gb369rtl.github.io/cited-answers/ (recorded runs, replayed). Try it live: https://cited-answers.geetam.dev/, with your own documents and Anthropic API key (or, with no key, a labelled stand-in on the sample documents). It shares one small server with four other demos, so the first visit can take up to about a minute while it starts, or say the server is busy ([The live app](#the-live-app)).
 
 ![An answer: one sentence, its quote from the desk manual, how the quote matched, and a link to the quote in the document](docs/answer.png)
 
