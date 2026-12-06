@@ -11,7 +11,9 @@ The rules it keeps (LIVE_BRIEF):
   server's own keys are removed from its environment at start, so a visitor's request can never use them.
 - A visitor's documents and their index live in this process's memory, in their session, and nowhere else; the
   session ends when they end it or after 30 minutes idle, and its documents go with it. A restart ends every session,
-  and the page says so.
+  and the page says so. A session is made when a visitor first does something that needs one (asks, uploads, a
+  questionnaire), never by looking at a page; at the cap of `max_sessions` the longest-idle session with no run
+  working is ended to make room, so a new visitor is never locked out and a working session is never ended.
 - Limits (LIMITS, shown on the page): files, bytes and text per session; runs per address per hour; runs at once;
   run time; a spending cap per question that the visitor sets.
 - Hardening: uploaded PDFs are read in a child process with its own memory and time limits (pdfwork.py); no URL a
@@ -363,15 +365,19 @@ class Own:
 
 @dataclass
 class Session:
-    id: str
+    id: str  # "" for a visitor who has none yet: a stand-in that is never kept, so a page view holds nothing
     seen: float
     own: Own | None = None
     spent: Usage = field(default_factory=lambda: Usage(cost_usd=0.0, cost_source="price_table"))
     lock: threading.Lock = field(default_factory=threading.Lock)
+    running: int = 0  # runs (questions, uploads, drafts, questionnaires) working in it now: it is never ended while any is
 
 
 class Sessions:
-    """Every live session, by its cookie. A session idle for `idle_minutes` is ended, and its documents with it."""
+    """Every live session, by its cookie. A session exists only once its visitor has done something that needs state
+    (`begin`); looking at a page makes none. One idle for `idle_minutes` is ended, and its documents with it. At
+    `max_sessions` a new visitor is let in by ending the least recently used session that has no run working, one
+    holding documents last; no session with a run working is ever ended."""
 
     def __init__(self, limits: Limits = LIMITS, clock: Callable[[], float] = time.monotonic):
         self.limits, self.clock = limits, clock
@@ -379,7 +385,7 @@ class Sessions:
         self.lock = threading.Lock()
 
     def _expired(self, s: Session) -> bool:
-        return self.clock() - s.seen > self.limits.idle_minutes * 60
+        return not s.running and self.clock() - s.seen > self.limits.idle_minutes * 60
 
     def get(self, sid: str | None) -> Session | None:
         """The live session with this id, touched; None if there is none (never was, ended, or the server restarted)."""
@@ -394,14 +400,39 @@ class Sessions:
                 s.seen = self.clock()
             return s
 
-    def new(self) -> Session:
+    def guest(self) -> Session:
+        """What a visitor with no session is given to read from: not kept, so nothing is held for them."""
+        return Session("", self.clock())
+
+    def _add(self) -> Session:
+        if len(self.all) >= self.limits.max_sessions:  # make room: the longest idle that is not working, documents last
+            idle = [x for x in self.all.values() if not x.running]
+            if not idle:
+                raise Refused("Busy: this small server is working for as many visitors as it can hold. Try again in a minute.",
+                              503)
+            self._end(min(idle, key=lambda x: (x.own is not None, x.seen)).id)
+        s = Session(secrets.token_urlsafe(32), self.clock())
+        self.all[s.id] = s
+        return s
+
+    def begin(self, s: Session | None, create: bool) -> tuple[Session | None, bool]:
+        """A run starts in `s`, which then ends no earlier than the run. With `create`, a visitor who has no session (or
+        whose session ended since the request arrived) is given one now, the first moment there is state to hold.
+        Returns (the session, whether it was just made: a cookie must be set). Raises Refused if there is no room."""
         with self.lock:
-            if len(self.all) >= self.limits.max_sessions:  # make room: the longest-idle session without documents first
-                victim = min(self.all.values(), key=lambda x: (x.own is not None, x.seen))
-                self._end(victim.id)
-            s = Session(secrets.token_urlsafe(32), self.clock())
-            self.all[s.id] = s
-            return s
+            created = False
+            if s is None or self.all.get(s.id) is not s:
+                if not create:
+                    return s, False
+                s, created = self._add(), True
+            s.running += 1
+            return s, created
+
+    def finish(self, s: Session | None) -> None:
+        """A run begun in `s` has ended."""
+        if s is not None:
+            with self.lock:
+                s.running = max(s.running - 1, 0)
 
     def _end(self, sid: str) -> None:
         s = self.all.pop(sid, None)
@@ -783,13 +814,14 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
     def address(request: Request) -> str:
         return request.client.host if request.client else "unknown"
 
-    def session_of(request: Request) -> tuple[Session, bool, bool]:
-        """(session, ended: the cookie named a session that is gone, new: a cookie must be set)."""
+    def session_of(request: Request) -> tuple[Session, bool]:
+        """(the visitor's live session, or a guest to read from if they have none, and ended: the cookie named a session
+        that is gone). Looking makes no session: `start_run(..., create=True)` does, when there is a run to keep state for."""
         sid = request.cookies.get(COOKIE)
         s = sessions.get(sid)
         if s is not None:
-            return s, False, False
-        return sessions.new(), bool(sid), True
+            return s, False
+        return sessions.guest(), bool(sid)
 
     def set_cookie(response: Response, s: Session, request: Request) -> None:
         response.set_cookie(COOKIE, s.id, httponly=True, samesite="strict", secure=request.url.scheme == "https", path="/")
@@ -799,25 +831,23 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         own = s.own
         return (own.store, own.documents, True) if own else (store, samples, False)
 
-    def page(title: str, body: str, request: Request, s: Session, new: bool) -> HTMLResponse:
+    def page(title: str, body: str, request: Request, s: Session) -> HTMLResponse:
         r = HTMLResponse(shell(title, body, engines, "", LINKS, live_band(limits), head))
-        if new:
-            set_cookie(r, s, request)
+        if not s.id and request.cookies.get(COOKIE):  # the cookie names a session that ended: told once, then cleared
+            r.delete_cookie(COOKIE, path="/")
         return r
 
     def require_script(request: Request) -> None:
         if request.headers.get(CSRF_HEADER) != "cited-answers":
             raise Refused("This request must come from the page itself.", 403)
 
-    def refused(exc: Refused, s: Session | None = None, request: Request | None = None, new: bool = False) -> JSONResponse:
-        r = JSONResponse({"error": exc.message, **exc.extra}, status_code=exc.status)
-        if s is not None and new and request is not None:
-            set_cookie(r, s, request)
-        return r
+    def refused(exc: Refused) -> JSONResponse:
+        return JSONResponse({"error": exc.message, **exc.extra}, status_code=exc.status)
 
-    def events(job: Callable[[Callable[[dict], None]], dict]) -> Iterator[str]:
+    def events(job: Callable[[Callable[[dict], None]], dict], s: Session) -> Iterator[str]:
         """Start `job(emit)` in a thread now, and stream what it emits as server-sent events, ending with its result or a
-        plain error. The run's slot is given back when the job ends, whether or not anyone is still listening."""
+        plain error. The run's slot, and its hold on the session, are given back when the job ends, whether or not
+        anyone is still listening."""
         q: queue.Queue = queue.Queue()
 
         def work() -> None:
@@ -834,7 +864,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                     log.error("live: run failed with %s", type(exc).__name__)
                     q.put({"error": "Something went wrong on this server while working on that. Nothing was kept; try again."})
             finally:
-                slots.give()
+                end_run(s)
                 q.put(None)
 
         threading.Thread(target=work, name="live-run", daemon=True).start()
@@ -853,20 +883,31 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         return drain()
 
     def stream(job, s: Session, request: Request, new: bool) -> StreamingResponse:
-        r = StreamingResponse(events(job), media_type="text/event-stream",
+        r = StreamingResponse(events(job, s), media_type="text/event-stream",
                               headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
         if new:
             set_cookie(r, s, request)
         return r
 
-    def start_run(request: Request) -> None:
-        """Count a run for the visitor's address and take a slot, or refuse plainly."""
+    def start_run(request: Request, s: Session | None = None, create: bool = False) -> tuple[Session | None, bool]:
+        """Count a run for the visitor's address and take a slot, or refuse plainly. A run in a session holds it (it is not
+        ended to make room) until `end_run`. With `create`, a visitor with no session gets one here, after every check
+        that could turn the request away: returns (the session, whether it is new and so needs a cookie)."""
         ip = address(request)
         if not runs.take(ip):
             raise Refused(f"You have used the {limits.runs_per_hour} questions and uploads an hour this server allows one "
                           f"address. Try again later, or run it yourself (the README's Quick start).", 429)
         if not slots.take():
             raise Refused("Busy: this small server is already answering for other visitors. Try again in a minute.", 503)
+        try:
+            return sessions.begin(s, create)
+        except Refused:  # every session is working and the cap is full
+            slots.give()
+            raise
+
+    def end_run(s: Session | None = None) -> None:
+        slots.give()
+        sessions.finish(s)
 
     def answer_with_standin(q: str, st, docs: dict):
         reply = ask(q, st, embedder, reranker, extractive_llm(), search_settings, judge=None, on_unsupported="flag")
@@ -877,13 +918,13 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
     @api.get("/", response_class=HTMLResponse)
     def home(request: Request, q: str = Query("", max_length=2000)) -> HTMLResponse:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         st, docs, own = current(s)
         chars = (sum(len(p.text) for p in st.passages.values()) / max(len(st.passages), 1)) if own else sample_chars
         answer = ""
         if q.strip():  # without JavaScript: the stand-in answers the sample documents
             try:
-                start_run(request)
+                start_run(request, s)
             except Refused as exc:
                 answer = f'<p class="notice refused">{e(exc.message)}</p>'
             else:
@@ -891,13 +932,13 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                     with s.lock:
                         answer = answer_with_standin(q.strip()[: limits.max_question_chars], st, docs)
                 finally:
-                    slots.give()
+                    end_run(s)
         body = home_body(s.own, limits, ended, chars, runs.left(address(request)), samples, q.strip(), answer)
-        return page(q.strip() or "Ask the documents (live)", body, request, s, new)
+        return page(q.strip() or "Ask the documents (live)", body, request, s)
 
     @api.get("/documents", response_class=HTMLResponse)
     def document_list(request: Request) -> HTMLResponse:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         st, docs, own = current(s)
         whose = "Your documents" if own else "The sample documents"
         note = (f'<p class="hint">Kept in this server\'s memory for this session only, and deleted when you end it or after '
@@ -906,28 +947,28 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 'instructions, to test that answers ignore them. <a href="/#docspanel">Upload your own</a> on the home page.</p>')
         notice = f'<p class="notice" role="status">{e(ENDED.format(idle=limits.idle_minutes))}</p>' if ended else ""
         body = f'<article class="item">{notice}<h1>{whose}</h1>{documents_table(docs, st.passage_counts())}{note}</article>'
-        return page(whose, body, request, s, new)
+        return page(whose, body, request, s)
 
     @api.get("/documents/{name}", response_class=HTMLResponse)
     def document(request: Request, name: str, start: int | None = Query(None, alias="from"),
                  end: int | None = Query(None, alias="to")) -> HTMLResponse:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         _, docs, _ = current(s)
         d = docs.get(name)
         if d is None:
             why = ENDED.format(idle=limits.idle_minutes) if ended else "There is no such document in this session."
             r = page("Not found", f'<article class="item"><h1>Not found</h1><p>{e(why)}</p><p><a href="/">Back to the '
-                                  f'question box</a></p></article>', request, s, new)
+                                  f'question box</a></p></article>', request, s)
             r.status_code = 404
             return r
-        return page(d.title, document_body(d, start, end, docs), request, s, new)
+        return page(d.title, document_body(d, start, end, docs), request, s)
 
     @api.get("/check", response_class=HTMLResponse)
     def check_get(request: Request) -> HTMLResponse:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         notice = f'<p class="notice" role="status">{e(ENDED.format(idle=limits.idle_minutes))}</p>' if ended else ""
         body = f'<div class="wrap">{notice}</div>{check_intro(s.own, limits)}{draft_form()}'
-        return page("Check my draft (live)", body, request, s, new)
+        return page("Check my draft (live)", body, request, s)
 
     @api.post("/check", response_class=HTMLResponse)
     async def check_post(request: Request) -> HTMLResponse:
@@ -938,7 +979,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         from .library import Library
         from .receipt import draft_receipt
 
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         text, error = "", ""
         try:
             try:
@@ -966,10 +1007,10 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             if len(text) > limits.max_draft_chars:
                 raise Refused(f"Drafts are checked up to {limits.max_draft_chars:,} characters here; this one has "
                               f"{len(text):,}. Check it in parts, or run it yourself (no limit).", 400)
-            start_run(request)
+            start_run(request, s)
         except Refused as exc:
             body = f'{check_intro(s.own, limits, exc.message)}{draft_form(text[: limits.max_draft_chars])}'
-            r = page("Check my draft (live)", body, request, s, new)
+            r = page("Check my draft (live)", body, request, s)
             r.status_code = exc.status
             return r
 
@@ -982,20 +1023,20 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         try:
             html_report, _ = await run_in_threadpool(run)
         finally:
-            slots.give()
+            end_run(s)
         body = f'{check_intro(s.own, limits)}{draft_form(text)}{html_report}'
-        return page("Check my draft (live)", body, request, s, new)
+        return page("Check my draft (live)", body, request, s)
 
     questionnaires = PerAddress(limits.questionnaires_per_hour, clock)
 
     @api.get("/questionnaire", response_class=HTMLResponse)
     def questionnaire_page(request: Request) -> HTMLResponse:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         st, _, own = current(s)
         chars = (sum(len(p.text) for p in st.passages.values()) / max(len(st.passages), 1)) if own else sample_chars
         notice = f'<p class="notice" role="status">{e(ENDED.format(idle=limits.idle_minutes))}</p>' if ended else ""
         return page("Questionnaire (live)", f'<div class="wrap">{notice}</div>{questionnaire_body(s.own, limits, chars)}',
-                    request, s, new)
+                    request, s)
 
     async def questions_from(request: Request):
         """The questions file from a form, read (a few hundred rows at most), or Refused with the reason."""
@@ -1026,23 +1067,20 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
     @api.post("/api/questionnaire/preview")
     async def questionnaire_preview(request: Request) -> JSONResponse:
         """How many questions, from which column, and the estimate per model: before anything is asked."""
-        s, _, new = session_of(request)
+        s, _ = session_of(request)
         try:
             require_script(request)
             if not checks.take(address(request)):
                 raise Refused(f"Too many checks from your address: up to {limits.key_checks_per_hour} an hour.", 429)
             q, name, _ = await questions_from(request)
         except Refused as exc:
-            return refused(exc, s, request, new)
+            return refused(exc)
         st, _, own = current(s)
         chars = (sum(len(p.text) for p in st.passages.values()) / max(len(st.passages), 1)) if own else sample_chars
         per = {m: {"typical_usd": round(len(q.rows) * estimate(m, chars)[0], 4), "most_usd": round(len(q.rows) * estimate(m, chars)[1], 4)}
                for m in MODELS}
-        r = JSONResponse({"file": name, "questions": len(q.rows), "column": q.columns[q.question_col],
-                          "skipped_blank": q.skipped_blank, "first": q.questions[:3], "estimate": per})
-        if new:
-            set_cookie(r, s, request)
-        return r
+        return JSONResponse({"file": name, "questions": len(q.rows), "column": q.columns[q.question_col],
+                             "skipped_blank": q.skipped_blank, "first": q.questions[:3], "estimate": per})
 
     @api.post("/api/questionnaire")
     async def questionnaire_run(request: Request) -> Response:
@@ -1051,7 +1089,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
         from .questionnaire import StopRun, about_sheet, answer_all, summary, write_csv, write_xlsx
 
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         try:
             require_script(request)
             key = visitor_key(request)
@@ -1070,9 +1108,9 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             if not questionnaires.take(address(request)):
                 raise Refused(f"You have run the {limits.questionnaires_per_hour} questionnaires an hour this server allows "
                               f"one address. Try again later, or run it yourself (cited-answers questionnaire).", 429)
-            start_run(request)
+            s, new = start_run(request, s, create=True)
         except Refused as exc:
-            return refused(exc, s, request, new)
+            return refused(exc)
         left = runs.left(address(request))
 
         def job(emit: Callable[[dict], None]) -> dict:
@@ -1142,30 +1180,30 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
         from .versions import TooLarge as TooLargeToCompare
         from .versions import compare_json
 
-        s, ended, new_cookie = session_of(request)
+        s, ended = session_of(request)
         _, docs, _ = current(s)
         old = docs.get(name)
         newer = docs.get(to or (old.meta.superseded_by if old else "") or "")
         if old is None or newer is None:
             why = ENDED.format(idle=limits.idle_minutes) if ended else "There is no such pair of versions in this session."
-            r = page("Not found", f'<article class="item"><h1>Not found</h1><p>{e(why)}</p></article>', request, s, new_cookie)
+            r = page("Not found", f'<article class="item"><h1>Not found</h1><p>{e(why)}</p></article>', request, s)
             r.status_code = 404
             return r
         try:
             cmp = compare_json(old, newer, limits.max_compare_sentences)
         except TooLargeToCompare as exc:
             r = page("Too large to compare", f'<article class="item"><h1>Too large to compare</h1><p>{e(str(exc))}</p></article>',
-                     request, s, new_cookie)
+                     request, s)
             r.status_code = 413
             return r
-        return page(f"What changed: {old.title}", changes_body(cmp, old, newer, LIVE_LINKS), request, s, new_cookie)
+        return page(f"What changed: {old.title}", changes_body(cmp, old, newer, LIVE_LINKS), request, s)
 
     @api.get("/scores", response_class=HTMLResponse)
     def scores(request: Request) -> HTMLResponse:
-        s, _, new = session_of(request)
+        s, _ = session_of(request)
         path = results / "experiments.json"
         grid = json.loads(path.read_text(encoding="utf-8"))["experiments"] if path.exists() else []
-        return page("Scores", scores_page(grid, "Scores on the question set: the no-model path"), request, s, new)
+        return page("Scores", scores_page(grid, "Scores on the question set: the no-model path"), request, s)
 
     @api.get("/health")
     @api.get("/healthz")
@@ -1178,7 +1216,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
     @api.post("/api/key")
     def key_check(request: Request) -> JSONResponse:
-        s, _, new = session_of(request)
+        """Checks the visitor's key with Anthropic. The key is not kept, so this needs no session and makes none."""
         try:
             require_script(request)
             key = visitor_key(request)
@@ -1187,19 +1225,16 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             if not checks.take(address(request)):
                 raise Refused(f"Too many key checks from your address: up to {limits.key_checks_per_hour} an hour.", 429)
         except Refused as exc:
-            return refused(exc, s, request, new)
+            return refused(exc)
         try:
             check_key(key, url)
-            r = JSONResponse({"ok": True, "message": "Anthropic accepted this key."})
+            return JSONResponse({"ok": True, "message": "Anthropic accepted this key."})
         except Refused as exc:  # the check ran and Anthropic said no: an answer, not a failed request
-            r = JSONResponse({"ok": False, "error": exc.message})
-        if new:
-            set_cookie(r, s, request)
-        return r
+            return JSONResponse({"ok": False, "error": exc.message})
 
     @api.post("/api/ask")
     async def ask_live(request: Request) -> Response:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         try:
             require_script(request)
             key = visitor_key(request)
@@ -1223,9 +1258,9 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
                 raise Refused(f"The cap must be between $0.01 and ${limits.max_cap_usd:.2f}.", 400)
             if ended and body.get("documents") == "own":
                 raise Refused(ENDED.format(idle=limits.idle_minutes), 410, ended=True)
-            start_run(request)
+            s, new = start_run(request, s, create=True)
         except Refused as exc:
-            return refused(exc, s, request, new)
+            return refused(exc)
         left = runs.left(address(request))
 
         def job(emit: Callable[[dict], None]) -> dict:
@@ -1275,7 +1310,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
     @api.post("/api/documents")
     async def upload(request: Request) -> Response:
-        s, ended, new = session_of(request)
+        s, ended = session_of(request)
         try:
             require_script(request)
             key = visitor_key(request)
@@ -1298,9 +1333,9 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             kept, refusals = check_batch(files, s.own, limits)
             if not kept:
                 raise Refused("Nothing was added: " + "; ".join(refusals) + ".", 400, refused=refusals)
-            start_run(request)
+            s, new = start_run(request, s, create=True)
         except Refused as exc:
-            return refused(exc, s, request, new)
+            return refused(exc)
         left = runs.left(address(request))
 
         def job(emit: Callable[[dict], None]) -> dict:
@@ -1349,17 +1384,14 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
 
     @api.post("/api/documents/samples")
     def use_samples(request: Request) -> JSONResponse:
-        s, _, new = session_of(request)
+        s, _ = session_of(request)
         try:
             require_script(request)
         except Refused as exc:
-            return refused(exc, s, request, new)
+            return refused(exc)
         with s.lock:
             s.own = None
-        r = JSONResponse({"ok": True})
-        if new:
-            set_cookie(r, s, request)
-        return r
+        return JSONResponse({"ok": True})
 
     @api.post("/api/session/end")
     def end_session(request: Request) -> JSONResponse:
@@ -1385,7 +1417,7 @@ def live_app(settings, results: Path, corpus: Path | None = None, limits: Limits
             reply = ask(q[: limits.max_question_chars], store, embedder, reranker, extractive_llm(), search_settings,
                         judge=None, on_unsupported="flag")
         finally:
-            slots.give()
+            end_run()
         a = reply.answer
         return JSONResponse({
             "question": q, "outcome": a.outcome, "answered_by": "the no-model stand-in", "documents": "the sample documents",

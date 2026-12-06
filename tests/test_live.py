@@ -87,8 +87,7 @@ def test_the_page_asks_for_the_key_as_the_brief_says_and_is_labelled_live(fake, 
     assert 'id="cap"' in page and 'value="0.50"' in page and "Estimated cost with your key: about $" in page
     assert "Up to 5 files and 10 MB in all" in page and "10 questions or uploads an hour" in page and "30 minutes idle" in page
     assert "No key: the no-model stand-in answers." in page
-    cookie = r.headers["set-cookie"]
-    assert "HttpOnly" in cookie and "SameSite=strict" in cookie.replace("Strict", "strict")
+    assert "set-cookie" not in r.headers  # a plain view holds nothing for the visitor, so it starts no session
 
 
 def test_pages_carry_a_csp_and_load_no_third_party_script(fake, tmp_path):
@@ -431,13 +430,13 @@ def test_one_visitors_documents_are_never_visible_to_another(fake, tmp_path):
     app = live_app(SETTINGS, tmp_path, anthropic_url=fake.url, sweep_every=None)
     a, b = TestClient(app, client=("203.0.113.10", 1)), TestClient(app, client=("203.0.113.11", 1))
     a.get("/"), b.get("/")
-    assert a.cookies.get("ca_session") != b.cookies.get("ca_session")
     assert events(upload(a, [("visitor-policy.md", DOC)]))[-1]["added"] == ["visitor-policy.md"]
     assert "vermilion" in ask(a, "What colour lanyard do visitors wear?", FAKE_KEY)[-1]["html"]
     assert b.get("/documents/visitor-policy.md").status_code == 404
     assert "Visitor policy" not in b.get("/documents").text and "Visitor policy" not in b.get("/").text
     for key in (None, FAKE_KEY):
         assert "vermilion" not in json.dumps(ask(b, "What colour lanyard do visitors wear?", key))
+    assert a.cookies.get("ca_session") and b.cookies.get("ca_session") != a.cookies.get("ca_session")
     assert "vermilion" not in b.get("/api/ask", params={"q": "What colour lanyard do visitors wear?"}).text
     forged = TestClient(app, client=("203.0.113.12", 1), cookies={"ca_session": "not-a-session-id"})
     assert forged.get("/documents/visitor-policy.md").status_code == 404
@@ -485,6 +484,239 @@ def test_a_restart_tells_the_visitor_their_session_was_lost(fake, tmp_path):
     r = TestClient(restarted, cookies={"ca_session": cookie}).post(
         "/api/ask", json={"question": "What colour lanyard?", "documents": "own"}, headers=keyed())
     assert r.status_code == 410 and r.json()["ended"] and "were deleted" in r.json()["error"]
+
+
+# ---- sessions are made when there is something to keep, and the cap never locks a visitor out ----
+
+VIEWS = ("/", "/documents", "/documents/it-security.md", "/check", "/questionnaire", "/scores", "/healthz", "/api/ask?q=passwords",
+         "/?q=How+long+must+passwords+be%3F", "/documents/not-a-document.md")
+
+
+def held(c: TestClient) -> int:
+    return len(c.app.state.sessions.all)
+
+
+def test_a_plain_view_creates_no_session(fake, tmp_path):
+    c = make(fake, tmp_path)
+    for path in VIEWS:
+        r = c.get(path)
+        assert r.status_code in (200, 404), path
+        assert "set-cookie" not in r.headers, path
+    assert held(c) == 0 and not c.cookies.get("ca_session")
+    assert c.get("/healthz").json()["sessions"] == 0
+
+
+def test_a_script_that_only_views_pages_fills_nothing(fake, tmp_path):
+    """The bug: every GET of / made a session, so about 2,000 requests in 30 minutes filled the cap. Now a view holds nothing."""
+    c = make(fake, tmp_path, limits=Limits(max_sessions=5))
+    for i in range(300):
+        assert c.get("/" if i % 2 else "/documents").status_code == 200
+    assert held(c) == 0
+    assert ask(c, "How long must passwords be?")[-1]["done"] and held(c) == 1  # a real visitor is still served
+
+
+def test_the_first_real_action_makes_the_session(fake, tmp_path):
+    c = make(fake, tmp_path)
+    assert c.get("/").status_code == 200 and held(c) == 0
+    r = c.post("/api/ask", json={"question": "How long must passwords be?"}, headers=SCRIPT)
+    assert events(r)[-1]["done"] and held(c) == 1
+    cookie = r.headers["set-cookie"]
+    assert "ca_session=" in cookie and "HttpOnly" in cookie and "SameSite=strict" in cookie.replace("Strict", "strict")
+    sid = c.cookies.get("ca_session")
+    assert sid in c.app.state.sessions.all
+    assert ask(c, "How long must passwords be?")[-1]["done"] and held(c) == 1 and c.cookies.get("ca_session") == sid  # reused
+
+
+@pytest.mark.parametrize("act", ["upload", "keyed ask", "questionnaire"])
+def test_each_kind_of_first_action_makes_the_session(fake, tmp_path, act):
+    c = make(fake, tmp_path)
+    c.get("/")
+    assert held(c) == 0
+    if act == "upload":
+        assert events(upload(c, [("visitor-policy.md", DOC)]))[-1]["added"] == ["visitor-policy.md"]
+    elif act == "keyed ask":
+        assert ask(c, "How long must passwords be?", FAKE_KEY)[-1]["done"]
+    else:
+        sheet = b"Question\nHow long must passwords be?\n"
+        r = c.post("/api/questionnaire", files=[("file", ("q.csv", sheet, "text/csv"))], headers=SCRIPT)
+        assert events(r)[-1]["done"]
+    assert held(c) == 1 and c.cookies.get("ca_session") in c.app.state.sessions.all
+
+
+def test_a_refused_request_makes_no_session(fake, tmp_path):
+    """A request that is turned away before any work (no question, a bad cap, over the hourly limit) holds nothing either."""
+    c = make(fake, tmp_path, limits=Limits(runs_per_hour=1))
+    assert c.post("/api/ask", json={"question": " "}, headers=SCRIPT).status_code == 400
+    assert c.post("/api/ask", json={"question": "How long must passwords be?", "cap": 99}, headers=SCRIPT).status_code == 400
+    assert c.post("/api/ask", json={"question": "x"}).status_code == 403  # not from the page
+    assert c.post("/api/documents", files=[("files", ("x.exe", b"MZ", "application/octet-stream"))], headers=SCRIPT).status_code == 400
+    assert held(c) == 0
+    assert ask(c, "How long must passwords be?")[-1]["done"] and held(c) == 1
+    assert c.post("/api/ask", json={"question": "How long must passwords be?"}, headers=SCRIPT).status_code == 429
+    assert held(c) == 1
+
+
+def test_a_key_check_stores_nothing_so_it_makes_no_session(fake, tmp_path):
+    c = make(fake, tmp_path)
+    assert c.post("/api/key", headers=keyed()).json()["ok"] is True
+    assert held(c) == 0
+
+
+def test_the_keyless_journeys_work_with_no_session_at_all(fake, tmp_path):
+    """The stand-in question and Check my draft answer from the sample documents: no key, and no session needed."""
+    c = make(fake, tmp_path)
+    page = c.get("/", params={"q": "How long must passwords be?"}).text
+    assert "Stand-in" in page and "14 characters" in page
+    draft = c.post("/check", data={"draft": 'The policy says "Passwords must be at least 14 characters long."'})
+    assert draft.status_code == 200 and "14 characters" in draft.text and "set-cookie" not in draft.headers
+    assert c.get("/api/ask", params={"q": "How long must passwords be?"}).json()["outcome"] == "answered"
+    assert c.post("/api/documents/samples", headers=SCRIPT).json()["ok"] and held(c) == 0
+    assert held(c) == 0
+
+
+def test_check_my_draft_checks_against_the_visitors_own_documents_once_they_have_some(fake, tmp_path):
+    c = make(fake, tmp_path)
+    c.get("/")
+    events(upload(c, [("visitor-policy.md", DOC)]))
+    r = c.post("/check", data={"draft": 'Visitors wear a "vermilion lanyard and are met at reception".'})
+    assert r.status_code == 200 and "visitor-policy.md" in r.text and held(c) == 1
+
+
+def test_a_stale_cookie_is_told_once_then_cleared(fake, tmp_path):
+    c = make(fake, tmp_path, clock=(clock := Clock()))
+    c.get("/")
+    events(upload(c, [("visitor-policy.md", DOC)]))
+    sid = c.cookies.get("ca_session")
+    clock.now += 31 * 60
+    assert c.app.state.sessions.sweep() == 1
+    first = c.get("/")
+    assert "Your earlier session had ended" in first.text and "ca_session" in first.headers["set-cookie"]  # told, cookie cleared
+    assert c.cookies.get("ca_session") is None and held(c) == 0
+    assert "Your earlier session had ended" not in c.get("/").text
+    assert sid not in c.app.state.sessions.all
+
+
+def full(fake, tmp_path, n=3, **kw):
+    """A hosted app whose cap is n sessions, and n visitors each holding one, the first the longest idle."""
+    clock = Clock()
+    app = live_app(SETTINGS, tmp_path, anthropic_url=fake.url, sweep_every=None, clock=clock,
+                   limits=Limits(max_sessions=n, **kw))
+    visitors = []
+    for i in range(n):
+        v = TestClient(app, client=(f"198.51.100.{i + 1}", 1))
+        assert ask(v, "How long must passwords be?")[-1]["done"]
+        visitors.append(v)
+        clock.now += 10
+    assert len(app.state.sessions.all) == n
+    return app, clock, visitors
+
+
+def test_at_the_cap_a_new_visitor_is_let_in_and_the_longest_idle_session_ends(fake, tmp_path):
+    app, clock, (first, second, third) = full(fake, tmp_path)
+    sessions = app.state.sessions
+    sids = [v.cookies.get("ca_session") for v in (first, second, third)]
+    newcomer = TestClient(app, client=("198.51.100.50", 1))
+    assert ask(newcomer, "How long must passwords be?")[-1]["done"]  # not locked out
+    assert len(sessions.all) == 3  # the memory limit holds: the cap is not passed
+    assert sids[0] not in sessions.all and sids[1] in sessions.all and sids[2] in sessions.all and newcomer.cookies.get("ca_session") in sessions.all
+    assert "Your earlier session had ended" in first.get("/").text  # the one that ended is told, plainly
+
+
+def test_a_visitor_who_came_back_lately_is_not_the_one_that_ends(fake, tmp_path):
+    app, clock, (first, second, third) = full(fake, tmp_path)
+    assert first.get("/documents").status_code == 200  # the first visitor is back: now the most recently used
+    sids = [v.cookies.get("ca_session") for v in (first, second, third)]
+    assert ask(TestClient(app, client=("198.51.100.50", 1)), "How long must passwords be?")[-1]["done"]
+    assert sids[1] not in app.state.sessions.all and sids[0] in app.state.sessions.all and sids[2] in app.state.sessions.all
+
+
+def test_at_the_cap_documents_are_kept_while_a_session_without_any_can_end(fake, tmp_path):
+    app, clock, (first, second, third) = full(fake, tmp_path)
+    assert events(upload(first, [("visitor-policy.md", DOC)]))[-1]["added"]  # the first, now with documents and just used
+    clock.now -= 1000  # ... and the oldest by the clock, still
+    app.state.sessions.all[first.cookies.get("ca_session")].seen = clock.now - 5000
+    assert ask(TestClient(app, client=("198.51.100.50", 1)), "How long must passwords be?")[-1]["done"]
+    assert first.cookies.get("ca_session") in app.state.sessions.all  # documents outlast a visitor with none
+    assert second.cookies.get("ca_session") not in app.state.sessions.all
+
+
+def test_an_active_session_is_never_ended_to_make_room(fake, tmp_path, monkeypatch):
+    """The longest-idle session is the one working: a question is running in it. Newcomers end other sessions instead."""
+    import threading
+
+    import cited_answers.pipeline as pipeline
+
+    gate, started, real = threading.Event(), threading.Event(), pipeline.ask
+
+    def slow(*a, **k):
+        if not started.is_set():  # only the first question waits
+            started.set()
+            assert gate.wait(20)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pipeline, "ask", slow)  # live_app takes `ask` from here when it is built
+    clock = Clock()
+    app = live_app(SETTINGS, tmp_path, anthropic_url=fake.url, sweep_every=None, clock=clock, limits=Limits(max_sessions=3))
+    sessions = app.state.sessions
+    out: dict = {}
+    worker = TestClient(app, client=("198.51.100.1", 1))
+    t = threading.Thread(target=lambda: out.update(r=worker.post("/api/ask", json={"question": "How long must passwords be?"},
+                                                                  headers=SCRIPT)))
+    t.start()
+    try:
+        assert started.wait(20)
+        (sid,) = sessions.all  # made when its question began: the oldest from here on, and running
+        assert sessions.all[sid].running == 1
+        for i in range(5):  # more newcomers than there is room for
+            clock.now += 10
+            v = TestClient(app, client=(f"198.51.100.{20 + i}", 1))
+            r = v.post("/api/ask", json={"question": "How long must passwords be?"}, headers=SCRIPT)
+            assert events(r)[-1]["done"], r.text  # none is locked out
+            assert sid in sessions.all and len(sessions.all) == min(i + 2, 3)
+    finally:
+        gate.set()
+        t.join(20)
+    assert events(out["r"])[-1]["done"]  # the question that was running finished
+    assert sid in sessions.all and sessions.all[sid].running == 0  # and its session is still there, idle now
+
+
+def test_the_sessions_object_honours_the_cap_and_running_work():
+    from cited_answers.live import Sessions
+
+    clock = Clock()
+    s = Sessions(Limits(max_sessions=3), clock)
+    made = []
+    for _ in range(3):
+        made.append(s.begin(None, create=True)[0])
+        clock.now += 1
+    assert len(s.all) == 3 and all(m.running == 1 for m in made)
+    with pytest.raises(Refused) as e:  # every session is working: no room, and no session is ended to make it
+        s.begin(None, create=True)
+    assert e.value.status == 503 and "Busy" in e.value.message and len(s.all) == 3
+    for m in made:
+        assert m.id in s.all
+    s.finish(made[1])  # only the middle one is idle now, though not the oldest
+    fresh, created = s.begin(None, create=True)
+    assert created and len(s.all) == 3 and made[1].id not in s.all and made[0].id in s.all and made[2].id in s.all
+    assert s.get(fresh.id) is fresh
+    clock.now += 31 * 60
+    assert s.sweep() == 0 and len(s.all) == 3  # work that is running is not idle, however long since its last request
+    for m in (made[0], made[2], fresh):
+        s.finish(m)
+    assert s.sweep() == 3 and not s.all
+
+
+def test_a_session_that_ended_while_its_request_was_arriving_is_made_again(fake, tmp_path):
+    from cited_answers.live import Sessions
+
+    s = Sessions(Limits(max_sessions=2), Clock())
+    old = s.begin(None, create=True)[0]
+    s.finish(old)
+    s.end(old.id)
+    again, created = s.begin(old, create=True)
+    assert created and again is not old and again.id in s.all and old.id not in s.all
+    guest, created = s.begin(None, create=False)
+    assert guest is None and not created and len(s.all) == 1
 
 
 # ---- limits on runs ----

@@ -427,7 +427,7 @@ Checked with one real question on 2026-11-30: in the container, a document uploa
 | A questionnaire | 25 questions, a file up to 1 MB; 3 an hour from one address, each one run of the ten; its model calls stop after 5 minutes; the visitor's cap for the whole run, $0.01 to $5.00 (default $1.00) |
 | What changed | a section of up to 2,000 sentences in each version; a larger one is refused with the command-line alternative |
 | Key checks | 20 an hour from one address |
-| Sessions | end after 30 minutes idle, and everything the visitor gave is deleted then; at most 25 hold documents at once |
+| Sessions | made when a visitor first asks, uploads or runs a questionnaire, never by viewing a page; end after 30 minutes idle, and everything the visitor gave is deleted then; at most 25 hold documents at once; at most 2,000 at all, and at that number the longest-idle one with no run working (one holding documents last) ends to let a new visitor in |
 
 **What protects the server:**
 
@@ -546,7 +546,7 @@ Answers and verdicts are cached by a hash of everything sent, so an unchanged in
 ## Tests
 
 ```sh
-uv run pytest     # 236 tests, about thirty seconds
+uv run pytest     # 253 tests, about thirty seconds
 python tests/browser_check.py      # the journeys a real browser must run (Playwright and Chromium): PDF pages, a draft check
 ```
 
